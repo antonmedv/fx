@@ -96,8 +96,12 @@ func TestHistory_LimitsAndDuplicates(t *testing.T) {
 
 func TestHistory_LoadFailurePreservesFile(t *testing.T) {
 	for name, data := range map[string]string{
-		"invalid":   "not JSON",
-		"oversized": strings.Repeat(" ", (1<<20)+1),
+		"invalid":     "not JSON",
+		"oversized":   strings.Repeat(" ", (1<<20)+1),
+		"not history": `{"theme":"dark"}`,
+		"empty":       `{}`,
+		"null":        `null`,
+		"array":       `["first"]`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "history.json")
@@ -109,6 +113,19 @@ func TestHistory_LoadFailurePreservesFile(t *testing.T) {
 			requireFile(t, path, data)
 		})
 	}
+}
+
+func TestHistory_LoadsFileWithOneKnownField(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"queries":[".key"]}`), 0600))
+	m := newQueryModel(t)
+	require.NoError(t, m.loadHistory(path))
+	require.Equal(t, []string{".key"}, m.queryHistory)
+	m.addSearchHistory("term")
+	other := newQueryModel(t)
+	require.NoError(t, other.loadHistory(path))
+	require.Equal(t, []string{"term"}, other.searchHistory)
+	require.Equal(t, []string{".key"}, other.queryHistory)
 }
 
 func TestHistory_WriteFailureKeepsInMemoryHistory(t *testing.T) {

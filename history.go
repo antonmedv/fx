@@ -38,6 +38,17 @@ func (m *model) loadHistory(path string) error {
 	if len(data) > maxHistoryBytes {
 		return errors.New("history file exceeds 1 MiB")
 	}
+	// json.Unmarshal ignores unknown keys, so check for a history key first.
+	// Then a wrong file, such as a config file, is not replaced on save.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	_, hasSearches := fields["searches"]
+	_, hasQueries := fields["queries"]
+	if !hasSearches && !hasQueries {
+		return errors.New("not an fx history file")
+	}
 	var history inputHistory
 	if err := json.Unmarshal(data, &history); err != nil {
 		return err
