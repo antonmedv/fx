@@ -25,14 +25,13 @@ func ParseSchemaRef(ref string) ([]any, bool) {
 	parts := strings.Split(ref[2:], "/")
 	out := make([]any, len(parts))
 	for i, part := range parts {
-		// JSON Pointer unescaping
-		s := strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
 		// Percent-unescape
-		unescaped, err := url.PathUnescape(s)
+		s, err := url.PathUnescape(part)
 		if err != nil {
 			return nil, false
 		}
-		out[i] = unescaped
+		// JSON Pointer unescaping
+		out[i] = strings.ReplaceAll(strings.ReplaceAll(s, "~1", "/"), "~0", "~")
 	}
 	return out, true
 }
