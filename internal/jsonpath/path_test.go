@@ -74,6 +74,14 @@ func Test_SplitPath(t *testing.T) {
 			want:  []any{"foo", "bar\""},
 		},
 		{
+			input: `.foo["a\\b"]`,
+			want:  []any{"foo", `a\b`},
+		},
+		{
+			input: `.foo["line\nbreak"]["caf\u00e9"]`,
+			want:  []any{"foo", "line\nbreak", "café"},
+		},
+		{
 			input: ".foo['bar']['baz\\'']",
 			want:  []any{"foo", "bar", "baz\\'"},
 		},
