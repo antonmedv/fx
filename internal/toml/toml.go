@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -321,6 +322,17 @@ func writeJSON(w io.Writer, n jnode) error {
 		if str, ok := v.(string); ok {
 			quoted := engine.Quote(str)
 			_, err := w.Write([]byte(quoted))
+			return err
+		}
+		// JSON has no inf or nan; write the words fx's JSON parser reads.
+		if f, ok := v.(float64); ok && (math.IsInf(f, 0) || math.IsNaN(f)) {
+			s := "NaN"
+			if math.IsInf(f, 1) {
+				s = "Infinity"
+			} else if math.IsInf(f, -1) {
+				s = "-Infinity"
+			}
+			_, err := io.WriteString(w, s)
 			return err
 		}
 		b, err := json.Marshal(v)
