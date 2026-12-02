@@ -138,3 +138,13 @@ func TestToJSON_Datetime(t *testing.T) {
 	v, ok := obj["dt"].(string)
 	require.Truef(t, ok && v != "", "expected dt to be a JSON string, got: %T %v", obj["dt"], obj["dt"])
 }
+
+func TestToJSON_InfNaN(t *testing.T) {
+	in := []byte(`a = inf
+b = [-inf, nan, 1.5]
+c = { d = +nan }
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"a":Infinity,"b":[-Infinity,NaN,1.5],"c":{"d":NaN}}`)
+}
