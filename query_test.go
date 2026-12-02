@@ -1146,6 +1146,33 @@ func TestQueryInputView_WideRunes(t *testing.T) {
 	require.Equal(t, `str(語")`, m.queryInputView())
 }
 
+const queryFamily = "\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466" // one glyph, two columns
+
+func TestQueryInputView_ScrollsByGlyph(t *testing.T) {
+	m := newQueryInputModel(t, strings.Repeat(queryFamily, 5))
+	m.queryInput.SetWidth(6)
+
+	m.queryInput.CursorEnd()
+	require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView(),
+		"the last three glyphs fill six columns")
+
+	m.queryInput.SetCursor(2) // inside the first glyph
+	require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView(),
+		"scrolling to a cursor inside a glyph shows the whole glyph")
+
+	m.queryInput.SetCursor(len([]rune(queryFamily))*4 + 3) // inside the last glyph
+	require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView())
+}
+
+func TestQueryInputView_CursorCoversGlyph(t *testing.T) {
+	m := newQueryInputModel(t, "a"+queryFamily+"b")
+	m.queryInput.Focus()
+	for pos := 1; pos <= len([]rune(queryFamily)); pos++ {
+		m.queryInput.SetCursor(pos)
+		require.Equalf(t, "a"+reverseStyle(queryFamily)+"b", m.queryInputView(), "cursor at rune %d", pos)
+	}
+}
+
 // saveFile makes path the file argument, as `fx path`.
 func saveFile(t *testing.T, content string) string {
 	path := filepath.Join(t.TempDir(), "file.json")

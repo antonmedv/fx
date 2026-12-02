@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/antonmedv/fx/internal/engine"
@@ -658,7 +659,8 @@ func (m *model) queryInputView() string {
 	query := m.queryInput.Value()
 	value := []rune(query)
 	pos := m.queryInput.Position()
-	start, end := m.queryInputWindow(value, pos)
+	widths := clusterWidths(value)
+	start, end := m.queryInputWindow(value, widths, pos)
 
 	// Token kind of every rune; whitespace is TokenPlain.
 	kinds := make([]engine.TokenKind, len(value))
@@ -672,16 +674,20 @@ func (m *model) queryInputView() string {
 		}
 	}
 
+	// The input moves its cursor a rune at a time; draw it over the whole
+	// grapheme cluster it is in, so an emoji is not split by the style.
+	cursor := clusterStart(widths, pos)
 	var v strings.Builder
 	showCursor := m.queryInput.Focused()
 	for i := start; i < end; {
-		if i == pos && showCursor {
-			v.WriteString(reverseStyle(string(value[i]))) // the cursor, drawn like the text inputs draw theirs
-			i++
+		if i == cursor && showCursor {
+			j := clusterEnd(widths, i+1)
+			v.WriteString(reverseStyle(string(value[i:j]))) // the cursor, drawn like the text inputs draw theirs
+			i = j
 			continue
 		}
 		j := i + 1
-		for j < end && kinds[j] == kinds[i] && !(j == pos && showCursor) {
+		for j < end && kinds[j] == kinds[i] && !(j == cursor && showCursor) {
 			j++
 		}
 		v.WriteString(tokenColor(kinds[i])(string(value[i:j])))
@@ -716,28 +722,65 @@ func tokenColor(kind engine.TokenKind) theme.Color {
 
 // queryInputWindow returns the runes [start, end) of the query shown in the
 // input, scrolling it like the textinput does: the window moves only as far
-// as needed to keep the cursor visible.
-func (m *model) queryInputWindow(value []rune, pos int) (start, end int) {
+// as needed to keep the cursor visible. widths is clusterWidths(value); the
+// window starts and ends between grapheme clusters.
+func (m *model) queryInputWindow(value []rune, widths []int, pos int) (start, end int) {
 	width := m.queryInput.Width()
 	if width <= 0 || runewidth.StringWidth(string(value)) <= width {
 		m.queryInputOffset = 0
 		return 0, len(value)
 	}
-	start = min(m.queryInputOffset, pos)
+	cols := func(i int) int { return max(0, widths[i]) }
+	start = clusterStart(widths, min(m.queryInputOffset, pos))
 	end, w := start, 0
-	for end < len(value) && w+runewidth.RuneWidth(value[end]) <= width {
-		w += runewidth.RuneWidth(value[end])
+	for end < len(value) && w+cols(end) <= width {
+		w += cols(end)
 		end++
 	}
 	if pos >= end {
 		// Align the window's right edge with the cursor.
-		end = min(pos+1, len(value))
+		end = clusterEnd(widths, min(pos+1, len(value)))
 		start, w = end, 0
-		for start > 0 && w+runewidth.RuneWidth(value[start-1]) <= width {
-			w += runewidth.RuneWidth(value[start-1])
+		for start > 0 && w+cols(start-1) <= width {
+			w += cols(start - 1)
 			start--
 		}
+		start = clusterEnd(widths, start)
 	}
 	m.queryInputOffset = start
 	return start, end
+}
+
+// clusterWidths returns, for every rune of value, the width of the grapheme
+// cluster the rune starts, or -1 for a rune inside a cluster.
+func clusterWidths(value []rune) []int {
+	widths := make([]int, len(value))
+	r := 0
+	g := graphemes.FromString(string(value))
+	for g.Next() {
+		widths[r] = runewidth.StringWidth(g.Value())
+		n := utf8.RuneCountInString(g.Value())
+		for i := 1; i < n; i++ {
+			widths[r+i] = -1
+		}
+		r += n
+	}
+	return widths
+}
+
+// clusterStart moves i back to the first rune of its grapheme cluster.
+func clusterStart(widths []int, i int) int {
+	for i > 0 && i < len(widths) && widths[i] < 0 {
+		i--
+	}
+	return i
+}
+
+// clusterEnd moves i forward to the first rune of the next grapheme cluster,
+// unless a cluster already starts at i.
+func clusterEnd(widths []int, i int) int {
+	for i < len(widths) && widths[i] < 0 {
+		i++
+	}
+	return i
 }
