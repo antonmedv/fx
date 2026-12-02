@@ -167,6 +167,109 @@ x = 3
 	assertJSONBytesEqual(t, got, `{"a.b":[{"x":1},{"x":3}],"a":{"b":[{"y":2}]}}`)
 }
 
+func TestToJSON_NestedAOTThenTableInNextParent(t *testing.T) {
+	in := []byte(`[[parent]]
+[[parent.child]]
+x = 1
+
+[[parent]]
+[parent.child]
+x = 9
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"parent":[{"child":[{"x":1}]},{"child":{"x":9}}]}`)
+}
+
+func TestToJSON_NestedTableThenAOTInNextParent(t *testing.T) {
+	in := []byte(`[[parent]]
+[parent.child]
+x = 1
+
+[[parent]]
+[[parent.child]]
+x = 2
+[[parent.child]]
+x = 3
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"parent":[{"child":{"x":1}},{"child":[{"x":2},{"x":3}]}]}`)
+}
+
+func TestToJSON_NestedAOTMissingInMiddleParent(t *testing.T) {
+	in := []byte(`[[a]]
+n = 1
+[[a.b]]
+x = 1
+
+[[a]]
+n = 2
+
+[[a]]
+n = 3
+[[a.b]]
+x = 3
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"a":[{"n":1,"b":[{"x":1}]},{"n":2},{"n":3,"b":[{"x":3}]}]}`)
+}
+
+func TestToJSON_ThreeLevelAOTResetAtMiddleLevel(t *testing.T) {
+	in := []byte(`[[a]]
+[[a.b]]
+[[a.b.c]]
+x = 1
+[[a.b.c]]
+x = 2
+
+[[a.b]]
+[[a.b.c]]
+x = 3
+
+[[a]]
+[[a.b]]
+[[a.b.c]]
+x = 4
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"a":[{"b":[{"c":[{"x":1},{"x":2}]},{"c":[{"x":3}]}]},{"b":[{"c":[{"x":4}]}]}]}`)
+}
+
+func TestToJSON_AOTResetKeepsSiblingWithSharedPrefix(t *testing.T) {
+	// Starting a new [[a]] element must not reset arrays under "ab".
+	in := []byte(`[[ab]]
+[[ab.c]]
+x = 1
+
+[[a]]
+y = 1
+
+[[ab.c]]
+x = 2
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"ab":[{"c":[{"x":1},{"x":2}]}],"a":[{"y":1}]}`)
+}
+
+func TestToJSON_DottedKeysInNestedAOT(t *testing.T) {
+	in := []byte(`[[a]]
+[[a.b]]
+c.d = 1
+c.e = "x"
+
+[[a]]
+[[a.b]]
+c.d = 2
+`)
+	got, err := ToJSON(in)
+	require.NoError(t, err)
+	assertJSONBytesEqual(t, got, `{"a":[{"b":[{"c":{"d":1,"e":"x"}}]},{"b":[{"c":{"d":2}}]}]}`)
+}
+
 func TestToJSON_MixedTablesAndKeysOrder(t *testing.T) {
 	in := []byte(`title = "TOML Example"
 
