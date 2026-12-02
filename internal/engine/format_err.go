@@ -6,7 +6,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/term"
-	"github.com/mattn/go-runewidth"
+
+	"github.com/antonmedv/fx/internal/termwidth"
 )
 
 func formatErr(args []string, i int, jsCode string) string {
@@ -22,7 +23,7 @@ func formatErr(args []string, i int, jsCode string) string {
 
 	const indentCols = 2 // we print "  " before everything
 	const sepCols = 1    // the single space between pre and code
-	reserve := indentCols + sepCols + runewidth.StringWidth(code) + sepCols
+	reserve := indentCols + sepCols + termwidth.String(code) + sepCols
 
 	available := width - reserve
 	if available < 0 {
@@ -40,7 +41,7 @@ func formatErr(args []string, i int, jsCode string) string {
 	if pre != "" {
 		leftSep = sepCols
 	}
-	spacerCols := indentCols + runewidth.StringWidth(pre) + leftSep
+	spacerCols := indentCols + termwidth.String(pre) + leftSep
 	spacer := strings.Repeat(" ", spacerCols)
 
 	var sb strings.Builder
@@ -58,12 +59,12 @@ func formatErr(args []string, i int, jsCode string) string {
 	sb.WriteByte('\n')
 
 	sb.WriteString(spacer)
-	sb.WriteString(strings.Repeat("^", runewidth.StringWidth(code)))
+	sb.WriteString(strings.Repeat("^", termwidth.String(code)))
 	sb.WriteByte('\n')
 
 	if jsCode != "" && jsCode != code {
 		snippet := jsCode
-		if runewidth.StringWidth(snippet) > width {
+		if termwidth.String(snippet) > width {
 			snippet = trimRight(snippet, width)
 		}
 		sb.WriteByte('\n')
@@ -76,38 +77,14 @@ func formatErr(args []string, i int, jsCode string) string {
 	return sb.String()
 }
 
+// trimLeft keeps the end of s that fits in ctx columns, marking the cut
+// with "…". It cuts between grapheme clusters, so emoji stay whole.
 func trimLeft(s string, ctx int) string {
-	if runewidth.StringWidth(s) <= ctx {
-		return s
-	}
-	rs := []rune(s)
-	widthAccum := 0
-	var out []rune
-	for i := len(rs) - 1; i >= 0; i-- {
-		w := runewidth.RuneWidth(rs[i])
-		if widthAccum+w > ctx-1 {
-			break
-		}
-		widthAccum += w
-		out = append([]rune{rs[i]}, out...)
-	}
-	return "…" + string(out)
+	return termwidth.TruncateLeft(s, ctx, "…")
 }
 
+// trimRight keeps the start of s that fits in ctx columns, marking the cut
+// with "…". It cuts between grapheme clusters, so emoji stay whole.
 func trimRight(s string, ctx int) string {
-	if runewidth.StringWidth(s) <= ctx {
-		return s
-	}
-	rs := []rune(s)
-	widthAccum := 0
-	var out []rune
-	for _, r := range rs {
-		w := runewidth.RuneWidth(r)
-		if widthAccum+w > ctx-1 {
-			break
-		}
-		out = append(out, r)
-		widthAccum += w
-	}
-	return string(out) + "…"
+	return termwidth.Truncate(s, ctx, "…")
 }

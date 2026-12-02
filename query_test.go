@@ -12,10 +12,13 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
+	"github.com/antonmedv/fx/internal/complete"
 	"github.com/antonmedv/fx/internal/engine"
 	"github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/termwidth"
 	"github.com/antonmedv/fx/internal/theme"
 )
 
@@ -1144,6 +1147,100 @@ func TestQueryInputView_WideRunes(t *testing.T) {
 	m.queryInput.SetWidth(4)
 	m.queryInput.CursorEnd()
 	require.Equal(t, `str(語")`, m.queryInputView())
+}
+
+const queryFamily = "\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466" // one glyph, two columns
+
+// queryFamilies are five different family emoji of 7 runes each: 8 cells
+// by rune and 2 once the terminal reports mode 2027.
+var queryFamilies = []string{
+	"\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466",
+	"\U0001F468\u200d\U0001F469\u200d\U0001F466\u200d\U0001F466",
+	"\U0001F468\u200d\U0001F468\u200d\U0001F467\u200d\U0001F466",
+	"\U0001F469\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466",
+	"\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F467",
+}
+
+// TestQueryInputView_ScrollsByGlyph checks that the window is measured as
+// the renderer draws it and that it starts and ends between glyphs.
+func TestQueryInputView_ScrollsByGlyph(t *testing.T) {
+	t.Cleanup(func() { termwidth.SetMethod(ansi.WcWidth) })
+	g := queryFamilies
+	window := func(from int) string { return strings.Join(g[from:from+3], "") }
+	inside := func(i int) int { return 7*i + 3 } // a rune inside glyph i
+
+	for _, tc := range []struct {
+		method ansi.Method
+		width  int // fits three glyphs
+	}{
+		{ansi.WcWidth, 24},
+		{ansi.GraphemeWidth, 6},
+	} {
+		termwidth.SetMethod(tc.method)
+		m := newQueryInputModel(t, strings.Join(g, ""))
+		m.queryInput.SetWidth(tc.width)
+
+		m.queryInput.CursorEnd()
+		require.Equal(t, window(2), m.queryInputView(), "end: the last three glyphs")
+
+		m.queryInput.SetCursor(inside(0))
+		require.Equal(t, window(0), m.queryInputView(), "cursor left of the window: scroll to its glyph")
+
+		m.queryInput.SetCursor(inside(2))
+		require.Equal(t, window(0), m.queryInputView(), "cursor inside the window: no scroll")
+
+		m.queryInput.SetCursor(inside(4))
+		require.Equal(t, window(2), m.queryInputView(), "cursor right of the window: scroll to its glyph")
+
+		m.queryInput.SetCursor(inside(1))
+		require.Equal(t, window(1), m.queryInputView())
+	}
+}
+
+// TestQueryInputView_GlyphWiderThanInput checks that the cursor's glyph is
+// shown even when it is wider than the input.
+func TestQueryInputView_GlyphWiderThanInput(t *testing.T) {
+	t.Cleanup(func() { termwidth.SetMethod(ansi.WcWidth) })
+	termwidth.SetMethod(ansi.WcWidth)
+	m := newQueryInputModel(t, "a"+queryFamily+"b")
+	m.queryInput.SetWidth(6)
+	m.queryInput.SetCursor(3)
+	require.Equal(t, queryFamily, m.queryInputView())
+}
+
+// TestQueryInputView_GhostCursorCoversGlyph checks that the cursor over the
+// completion ghost covers its whole first glyph.
+func TestQueryInputView_GhostCursorCoversGlyph(t *testing.T) {
+	m := newQueryInputModel(t, ".")
+	m.queryInput.Focus()
+	m.queryInput.CursorEnd()
+	m.completion.query, m.completion.word = ".", "."
+	m.completion.replies = []complete.Reply{{Value: "." + queryFamily + "x"}}
+	require.Equal(t, queryFamily+"x", m.completionGhost())
+	require.Equal(t, reverseStyle(queryFamily)+"dim(x)", m.ghostView([]rune("."), true))
+}
+
+// TestQueryInputView_GhostCutToWidth checks that the ghost is cut as the
+// renderer measures it: a family emoji is 8 cells by rune.
+func TestQueryInputView_GhostCutToWidth(t *testing.T) {
+	t.Cleanup(func() { termwidth.SetMethod(ansi.WcWidth) })
+	termwidth.SetMethod(ansi.WcWidth)
+	m := newQueryInputModel(t, ".")
+	m.queryInput.Focus()
+	m.queryInput.CursorEnd()
+	m.queryInput.SetWidth(13) // 12 cells after ".": the cursor glyph and 4 more
+	m.completion.query, m.completion.word = ".", "."
+	m.completion.replies = []complete.Reply{{Value: "." + queryFamily + queryFamily}}
+	require.Equal(t, reverseStyle(queryFamily)+"dim()", m.ghostView([]rune("."), true))
+}
+
+func TestQueryInputView_CursorCoversGlyph(t *testing.T) {
+	m := newQueryInputModel(t, "a"+queryFamily+"b")
+	m.queryInput.Focus()
+	for pos := 1; pos <= len([]rune(queryFamily)); pos++ {
+		m.queryInput.SetCursor(pos)
+		require.Equalf(t, "a"+reverseStyle(queryFamily)+"b", m.queryInputView(), "cursor at rune %d", pos)
+	}
 }
 
 // saveFile makes path the file argument, as `fx path`.

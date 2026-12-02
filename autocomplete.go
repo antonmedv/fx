@@ -9,10 +9,12 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/antonmedv/fx/internal/complete"
 	. "github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/termwidth"
 	"github.com/antonmedv/fx/internal/theme"
 )
 
@@ -386,25 +388,28 @@ func (m *model) completionGridView() []string {
 // ghost character, followed by the rest of the dimmed ghost, cut to the
 // input width. shown is the visible query.
 func (m *model) ghostView(shown []rune, showCursor bool) string {
-	ghost := []rune(m.completionGhost())
+	ghost := m.completionGhost()
 	room := len(ghost)
 	if width := m.queryInput.Width(); width > 0 {
-		room = width - runewidth.StringWidth(string(shown))
+		room = width - termwidth.String(string(shown))
 	}
 	var v strings.Builder
 	char := " "
-	if len(ghost) > 0 && room > 0 {
-		char = string(ghost[0])
-		ghost = ghost[1:]
-		room -= runewidth.StringWidth(char)
+	if ghost != "" && room > 0 {
+		// The cursor covers the ghost's first glyph, not its first rune.
+		g := graphemes.FromString(ghost)
+		g.Next()
+		char = g.Value()
+		ghost = ghost[g.End():]
+		room -= termwidth.String(char)
 	}
 	if showCursor {
 		v.WriteString(reverseStyle(char))
 	} else if char != " " {
 		v.WriteString(theme.CurrentTheme.Preview(char))
 	}
-	if len(ghost) > 0 && room > 0 {
-		v.WriteString(theme.CurrentTheme.Preview(runewidth.Truncate(string(ghost), room, "")))
+	if ghost != "" && room > 0 {
+		v.WriteString(theme.CurrentTheme.Preview(termwidth.Truncate(ghost, room, "")))
 	}
 	return v.String()
 }
