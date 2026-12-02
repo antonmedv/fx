@@ -746,6 +746,10 @@ func (m *model) queryInputWindow(value []rune, widths []int, pos int) (start, en
 			start--
 		}
 		start = clusterEnd(widths, start)
+		// Keep the cursor's glyph even when it is wider than the input.
+		if pos < len(value) {
+			start = min(start, clusterStart(widths, pos))
+		}
 	}
 	m.queryInputOffset = start
 	return start, end
