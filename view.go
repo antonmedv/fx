@@ -123,7 +123,8 @@ func (m *model) render() string {
 				screen = append(screen, theme.Comma...)
 			}
 		}
-		if n.Comma {
+		// A wrapped string's comma goes after its last chunk, not its first.
+		if n.Comma && n.ChunkEnd == nil {
 			screen = append(screen, theme.Comma...)
 		}
 

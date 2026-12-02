@@ -1,11 +1,10 @@
 package jsonx
 
 import (
-	"unicode/utf8"
-
-	"github.com/mattn/go-runewidth"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 
 	"github.com/antonmedv/fx/internal/ident"
+	"github.com/antonmedv/fx/internal/termwidth"
 )
 
 func DropWrapAll(n *Node) {
@@ -53,39 +52,57 @@ func Wrap(n *Node, termWidth int) {
 	}
 }
 
+// minWrapWidth is the fewest columns a continuation line gets after its
+// indent, unless the terminal is narrower. When the indent leaves less than
+// this, lines run past the edge rather than holding one glyph each, which
+// would make a node per glyph of a long string.
+const minWrapWidth = 20
+
 func doWrap(n *Node, termWidth int) ([]string, int) {
 	lines := make([]string, 0, 1)
-	width := int(n.Depth) * ident.IdentWidth
+	indent := int(n.Depth) * ident.IdentWidth
+	width := indent
 
 	if n.Key != "" {
-		for _, ch := range n.Key {
-			width += runewidth.RuneWidth(ch)
-		}
+		width += termwidth.String(n.Key)
 		width += 2 // for ": "
 	}
 
-	linesCount := 0
+	// The view draws the indent before every line of the string.
+	limit := termWidth
 	start, end := 0, 0
-	b := []byte(n.Value)
+	last := 0 // where the last cluster starts
 
-	for len(b) > 0 {
-		r, size := utf8.DecodeRune(b)
-		w := runewidth.RuneWidth(r)
-		if width+w > termWidth {
+	// Advance a grapheme cluster at a time rather than a rune at a time, so
+	// a break never lands inside a glyph such as a flag, an emoji with a
+	// skin tone, a family joined by zero-width joiners or the Devanagari
+	// conjunct क्ष. Measure each cluster as the renderer does.
+	g := graphemes.FromString(n.Value)
+	for g.Next() {
+		cluster := g.Value()
+		w := termwidth.String(cluster)
+		// Every line holds at least one cluster: the view takes an empty
+		// first line for a string that is not wrapped.
+		if width+w > limit && end > start {
 			lines = append(lines, n.Value[start:end])
 			start = end
-			width = int(n.Depth) * 2
-			linesCount++
+			width = indent
+			limit = max(termWidth, indent+min(minWrapWidth, termWidth))
 		}
 		width += w
-		end += size
-		b = b[size:]
+		last = end
+		end += len(cluster)
 	}
 
+	// The view draws the comma after the last line; move the last cluster
+	// down if the comma would not fit.
+	if n.Comma && width+1 > limit && last > start {
+		lines = append(lines, n.Value[start:last])
+		start = last
+	}
 	if start < end {
-		lines = append(lines, n.Value[start:])
-		linesCount++
+		lines = append(lines, n.Value[start:end])
 	}
 
-	return lines, linesCount
+	return lines, len(lines)
 }
