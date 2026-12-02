@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/antonmedv/fx/internal/utils"
 )
@@ -270,6 +271,29 @@ func (p *JsonParser) next() {
 	p.end++
 }
 
+// errorChar returns the character at the error, the one next() read last:
+// the whole rune rather than its first byte.
+func (p *JsonParser) errorChar() string {
+	i := p.end - 1
+	if i >= 0 && i < len(p.data) && p.data[i] == p.char {
+		if r, size := utf8.DecodeRune(p.data[i:]); r != utf8.RuneError || size > 1 {
+			return string(r)
+		}
+	}
+	return string([]byte{p.char})
+}
+
+// quotedChar returns errorChar quoted like %q quotes a rune.
+func (p *JsonParser) quotedChar() string {
+	i := p.end - 1
+	if i >= 0 && i < len(p.data) && p.data[i] == p.char {
+		if r, size := utf8.DecodeRune(p.data[i:]); r != utf8.RuneError || size > 1 {
+			return strconv.QuoteRune(r)
+		}
+	}
+	return fmt.Sprintf("%q", p.char)
+}
+
 func (p *JsonParser) back() {
 	p.end--
 	p.char = p.data[p.end]
@@ -313,11 +337,11 @@ func (p *JsonParser) parseValue(root bool) *Node {
 		l = p.parseInfinity(p.end - 1)
 	case 'u':
 		if p.strict {
-			panic(fmt.Sprintf("Unexpected character %q", p.char))
+			panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 		}
 		l = p.parseKeyword("undefined", Undefined)
 	default:
-		panic(fmt.Sprintf("Unexpected character %q", p.char))
+		panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 	}
 
 	// Skip whitespace will block parseValue (with io.Read in refill func),
@@ -352,7 +376,7 @@ func (p *JsonParser) scanString() string {
 					for i := 0; i < 4; i++ {
 						p.next()
 						if !utils.IsHexDigit(p.char) {
-							panic(fmt.Sprintf("Invalid Unicode escape sequence '\\u%s%c'", s, p.char))
+							panic(fmt.Sprintf("Invalid Unicode escape sequence '\\u%s%s'", s, p.errorChar()))
 						}
 						s += string(p.char)
 					}
@@ -362,7 +386,7 @@ func (p *JsonParser) scanString() string {
 					}
 				case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
 				default:
-					panic(fmt.Sprintf("Invalid escape sequence '\\%c'", p.char))
+					panic(fmt.Sprintf("Invalid escape sequence '\\%s'", p.errorChar()))
 				}
 			}
 		} else if p.char == '\\' {
@@ -398,7 +422,7 @@ func (p *JsonParser) parseMinus() *Node {
 			return p.parseInfinity(start)
 		}
 	}
-	panic(fmt.Sprintf("Invalid character %q in number", p.char))
+	panic(fmt.Sprintf("Invalid character %s in number", p.quotedChar()))
 }
 
 func (p *JsonParser) parseNumber(start int) *Node {
@@ -421,7 +445,7 @@ func (p *JsonParser) parseNumber(start int) *Node {
 	if p.char == '.' {
 		p.next()
 		if !utils.IsDigit(p.char) {
-			panic(fmt.Sprintf("Invalid character %q in number", p.char))
+			panic(fmt.Sprintf("Invalid character %s in number", p.quotedChar()))
 		}
 		for utils.IsDigit(p.char) {
 			p.next()
@@ -435,7 +459,7 @@ func (p *JsonParser) parseNumber(start int) *Node {
 			p.next()
 		}
 		if !utils.IsDigit(p.char) {
-			panic(fmt.Sprintf("Invalid character %q in number", p.char))
+			panic(fmt.Sprintf("Invalid character %s in number", p.quotedChar()))
 		}
 		for utils.IsDigit(p.char) {
 			p.next()
@@ -467,7 +491,7 @@ func (p *JsonParser) parseObject() *Node {
 	for {
 		// Expecting a key which should be a string
 		if p.char != '"' {
-			panic(fmt.Sprintf("Expected object key to be a string, got %q", p.char))
+			panic(fmt.Sprintf("Expected object key to be a string, got %s", p.quotedChar()))
 		}
 
 		keyBytes := p.scanString()
@@ -476,7 +500,7 @@ func (p *JsonParser) parseObject() *Node {
 
 		// Expecting colon after key
 		if p.char != ':' {
-			panic(fmt.Sprintf("Expected colon after object key, got %q", p.char))
+			panic(fmt.Sprintf("Expected colon after object key, got %s", p.quotedChar()))
 		}
 
 		p.next()
@@ -522,7 +546,7 @@ func (p *JsonParser) parseObject() *Node {
 			return object
 		}
 
-		panic(fmt.Sprintf("Unexpected character %q in object", p.char))
+		panic(fmt.Sprintf("Unexpected character %s in object", p.quotedChar()))
 	}
 }
 
@@ -584,7 +608,7 @@ func (p *JsonParser) parseArray() *Node {
 			return arr
 		}
 
-		panic(fmt.Sprintf("Invalid character %q in array", p.char))
+		panic(fmt.Sprintf("Invalid character %s in array", p.quotedChar()))
 	}
 }
 
@@ -593,7 +617,7 @@ func (p *JsonParser) parseKeyword(name string, kind Kind) *Node {
 	for i := 1; i < len(name); i++ {
 		p.next()
 		if p.char != name[i] {
-			panic(fmt.Sprintf("Unexpected character %q in keyword", p.char))
+			panic(fmt.Sprintf("Unexpected character %s in keyword", p.quotedChar()))
 		}
 	}
 	p.next()
@@ -607,7 +631,7 @@ func (p *JsonParser) parseKeyword(name string, kind Kind) *Node {
 		return keyword
 	}
 
-	panic(fmt.Sprintf("Unexpected character %q in keyword", p.char))
+	panic(fmt.Sprintf("Unexpected character %s in keyword", p.quotedChar()))
 }
 
 func (p *JsonParser) parseNullOrNan() *Node {
@@ -632,12 +656,12 @@ func (p *JsonParser) parseNullOrNan() *Node {
 		p.back() // Put back the 'a'.
 		return p.parseNan(p.end - 1)
 	}
-	panic(fmt.Sprintf("Unexpected character %q", p.char))
+	panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 }
 
 func (p *JsonParser) parseNan(start int) *Node {
 	if p.strict {
-		panic(fmt.Sprintf("Unexpected character %q", p.char))
+		panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 	}
 	p.next()
 	if p.char == 'a' || p.char == 'A' {
@@ -655,12 +679,12 @@ func (p *JsonParser) parseNan(start int) *Node {
 		}
 	}
 
-	panic(fmt.Sprintf("Unexpected character %q", p.char))
+	panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 }
 
 func (p *JsonParser) parseInfinity(start int) *Node {
 	if p.strict {
-		panic(fmt.Sprintf("Unexpected character %q", p.char))
+		panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 	}
 	p.next()
 	if p.char == 'n' || p.char == 'N' {
@@ -700,7 +724,7 @@ func (p *JsonParser) parseInfinity(start int) *Node {
 			}
 		}
 	}
-	panic(fmt.Sprintf("Unexpected character %q", p.char))
+	panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 }
 
 func isEndOfValue(ch byte) bool {
@@ -749,6 +773,6 @@ func (p *JsonParser) skipComment() {
 			}
 		}
 	default:
-		panic(fmt.Sprintf("Invalid comment: '/%c'", p.char))
+		panic(fmt.Sprintf("Invalid comment: '/%s'", p.errorChar()))
 	}
 }

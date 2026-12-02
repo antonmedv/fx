@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/clipperhouse/uax29/v2/graphemes"
 )
 
 var method atomic.Uint32 // an ansi.Method; the zero value is ansi.WcWidth
@@ -35,4 +36,51 @@ func String(s string) int {
 		return 1
 	}
 	return Method().StringWidth(s)
+}
+
+// Truncate returns the start of s that fits in w cells, with tail appended
+// when s is cut. It cuts between grapheme clusters.
+//
+// ansi.Method.Truncate is not used: it checks whether s fits with grapheme
+// widths even for ansi.WcWidth.
+func Truncate(s string, w int, tail string) string {
+	if String(s) <= w {
+		return s
+	}
+	w -= String(tail)
+	width, end := 0, 0
+	g := graphemes.FromString(s)
+	for g.Next() {
+		cw := String(g.Value())
+		if width+cw > w {
+			break
+		}
+		width += cw
+		end = g.End()
+	}
+	return s[:end] + tail
+}
+
+// TruncateLeft returns the end of s that fits in w cells, with prefix
+// prepended when s is cut. It cuts between grapheme clusters.
+func TruncateLeft(s string, w int, prefix string) string {
+	if String(s) <= w {
+		return s
+	}
+	w -= String(prefix)
+	type cluster struct{ start, width int }
+	var clusters []cluster
+	g := graphemes.FromString(s)
+	for g.Next() {
+		clusters = append(clusters, cluster{g.Start(), String(g.Value())})
+	}
+	width, start := 0, len(s)
+	for i := len(clusters) - 1; i >= 0; i-- {
+		if width+clusters[i].width > w {
+			break
+		}
+		width += clusters[i].width
+		start = clusters[i].start
+	}
+	return prefix + s[start:]
 }
