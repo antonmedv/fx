@@ -13,6 +13,7 @@ import (
 
 	"github.com/antonmedv/fx/internal/complete"
 	. "github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/termwidth"
 	"github.com/antonmedv/fx/internal/theme"
 )
 
@@ -389,14 +390,14 @@ func (m *model) ghostView(shown []rune, showCursor bool) string {
 	ghost := []rune(m.completionGhost())
 	room := len(ghost)
 	if width := m.queryInput.Width(); width > 0 {
-		room = width - runewidth.StringWidth(string(shown))
+		room = width - termwidth.String(string(shown))
 	}
 	var v strings.Builder
 	char := " "
 	if len(ghost) > 0 && room > 0 {
 		char = string(ghost[0])
 		ghost = ghost[1:]
-		room -= runewidth.StringWidth(char)
+		room -= termwidth.String(char)
 	}
 	if showCursor {
 		v.WriteString(reverseStyle(char))
@@ -404,7 +405,7 @@ func (m *model) ghostView(shown []rune, showCursor bool) string {
 		v.WriteString(theme.CurrentTheme.Preview(char))
 	}
 	if len(ghost) > 0 && room > 0 {
-		v.WriteString(theme.CurrentTheme.Preview(runewidth.Truncate(string(ghost), room, "")))
+		v.WriteString(theme.CurrentTheme.Preview(termwidth.Method().Truncate(string(ghost), room, "")))
 	}
 	return v.String()
 }

@@ -12,10 +12,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
 	"github.com/antonmedv/fx/internal/engine"
 	"github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/termwidth"
 	"github.com/antonmedv/fx/internal/theme"
 )
 
@@ -1148,20 +1150,33 @@ func TestQueryInputView_WideRunes(t *testing.T) {
 
 const queryFamily = "\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466" // one glyph, two columns
 
+// TestQueryInputView_ScrollsByGlyph checks that the window is measured as
+// the renderer draws it, a family emoji being 8 cells by rune and 2 once the
+// terminal reports mode 2027, and that it starts and ends between glyphs.
 func TestQueryInputView_ScrollsByGlyph(t *testing.T) {
-	m := newQueryInputModel(t, strings.Repeat(queryFamily, 5))
-	m.queryInput.SetWidth(6)
+	t.Cleanup(func() { termwidth.SetMethod(ansi.WcWidth) })
+	for _, tc := range []struct {
+		method ansi.Method
+		width  int // fits three glyphs
+	}{
+		{ansi.WcWidth, 24},
+		{ansi.GraphemeWidth, 6},
+	} {
+		termwidth.SetMethod(tc.method)
+		m := newQueryInputModel(t, strings.Repeat(queryFamily, 5))
+		m.queryInput.SetWidth(tc.width)
 
-	m.queryInput.CursorEnd()
-	require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView(),
-		"the last three glyphs fill six columns")
+		m.queryInput.CursorEnd()
+		require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView(),
+			"the last three glyphs fill the input")
 
-	m.queryInput.SetCursor(2) // inside the first glyph
-	require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView(),
-		"scrolling to a cursor inside a glyph shows the whole glyph")
+		m.queryInput.SetCursor(2) // inside the first glyph
+		require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView(),
+			"scrolling to a cursor inside a glyph shows the whole glyph")
 
-	m.queryInput.SetCursor(len([]rune(queryFamily))*4 + 3) // inside the last glyph
-	require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView())
+		m.queryInput.SetCursor(len([]rune(queryFamily))*4 + 3) // inside the last glyph
+		require.Equal(t, strings.Repeat(queryFamily, 3), m.queryInputView())
+	}
 }
 
 func TestQueryInputView_CursorCoversGlyph(t *testing.T) {

@@ -12,10 +12,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/clipperhouse/uax29/v2/graphemes"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/antonmedv/fx/internal/engine"
 	. "github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/termwidth"
 	"github.com/antonmedv/fx/internal/theme"
 )
 
@@ -726,7 +726,7 @@ func tokenColor(kind engine.TokenKind) theme.Color {
 // window starts and ends between grapheme clusters.
 func (m *model) queryInputWindow(value []rune, widths []int, pos int) (start, end int) {
 	width := m.queryInput.Width()
-	if width <= 0 || runewidth.StringWidth(string(value)) <= width {
+	if width <= 0 || termwidth.String(string(value)) <= width {
 		m.queryInputOffset = 0
 		return 0, len(value)
 	}
@@ -758,7 +758,7 @@ func clusterWidths(value []rune) []int {
 	r := 0
 	g := graphemes.FromString(string(value))
 	for g.Next() {
-		widths[r] = runewidth.StringWidth(g.Value())
+		widths[r] = termwidth.String(g.Value())
 		n := utf8.RuneCountInString(g.Value())
 		for i := 1; i < n; i++ {
 			widths[r+i] = -1
