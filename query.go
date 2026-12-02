@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/clipperhouse/uax29/v2/graphemes"
 
 	"github.com/antonmedv/fx/internal/engine"
 	. "github.com/antonmedv/fx/internal/jsonx"
@@ -759,15 +758,16 @@ func (m *model) queryInputWindow(value []rune, widths []int, pos int) (start, en
 // cluster the rune starts, or -1 for a rune inside a cluster.
 func clusterWidths(value []rune) []int {
 	widths := make([]int, len(value))
-	r := 0
-	g := graphemes.FromString(string(value))
-	for g.Next() {
-		widths[r] = termwidth.String(g.Value())
-		n := utf8.RuneCountInString(g.Value())
+	s := string(value)
+	for r := 0; s != ""; {
+		c, w := termwidth.Cluster(s)
+		widths[r] = w
+		n := utf8.RuneCountInString(c)
 		for i := 1; i < n; i++ {
 			widths[r+i] = -1
 		}
 		r += n
+		s = s[len(c):]
 	}
 	return widths
 }
