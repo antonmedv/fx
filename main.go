@@ -21,6 +21,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/antonmedv/clipboard"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-isatty"
 
 	"github.com/antonmedv/fx/internal/complete"
@@ -31,6 +32,7 @@ import (
 	"github.com/antonmedv/fx/internal/jsonpath"
 	. "github.com/antonmedv/fx/internal/jsonx"
 	"github.com/antonmedv/fx/internal/pretty"
+	"github.com/antonmedv/fx/internal/termwidth"
 	"github.com/antonmedv/fx/internal/theme"
 	"github.com/antonmedv/fx/internal/utils"
 )
@@ -472,6 +474,21 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.repairHead()
 		m.redoSearch()
+
+	case tea.ModeReportMsg:
+		// The renderer measures grapheme clusters once the terminal reports
+		// mode 2027, with the same values Bubble Tea checks; wrap to match.
+		if msg.Mode == ansi.ModeUnicodeCore &&
+			(msg.Value == ansi.ModeReset || msg.Value == ansi.ModeSet || msg.Value == ansi.ModePermanentlySet) &&
+			termwidth.Method() != ansi.GraphemeWidth {
+			termwidth.SetMethod(ansi.GraphemeWidth)
+			m.cancelSearch() // a search in the background reads the list
+			if m.wrap {
+				Wrap(m.top, m.viewWidth())
+			}
+			m.repairHead()
+			m.redoSearch()
+		}
 
 	case eofMsg:
 		if msg.gen != m.loadGen {
