@@ -1,8 +1,8 @@
 package jsonx
 
 import (
+	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/mattn/go-runewidth"
-	"github.com/rivo/uniseg"
 
 	"github.com/antonmedv/fx/internal/ident"
 )
@@ -63,23 +63,22 @@ func doWrap(n *Node, termWidth int) ([]string, int) {
 
 	linesCount := 0
 	start, end := 0, 0
-	rest := n.Value
-	state := -1
+	g := graphemes.FromString(n.Value)
 
 	// Advance a grapheme cluster at a time rather than a rune at a time. A
 	// flag, an emoji carrying a skin tone and a family joined by zero-width
 	// joiners are each several runes and one glyph: measured rune by rune a
 	// family counts as eight columns instead of two, so the line breaks long
 	// before it is full, and the break can land between the runes and tear
-	// the glyph in half.
-	for len(rest) > 0 {
-		var cluster string
-		cluster, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+	// the glyph in half. Use the same segmenter runewidth.StringWidth uses,
+	// so clusters such as the Devanagari conjunct क्ष are kept whole too.
+	for g.Next() {
+		cluster := g.Value()
 		w := runewidth.StringWidth(cluster)
 		if width+w > termWidth {
 			lines = append(lines, n.Value[start:end])
 			start = end
-			width = int(n.Depth) * 2
+			width = int(n.Depth) * ident.IdentWidth
 			linesCount++
 		}
 		width += w
