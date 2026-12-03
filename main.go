@@ -21,6 +21,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/antonmedv/clipboard"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-isatty"
 
@@ -220,6 +221,15 @@ func main() {
 			done <- engine.Start(parser, args, out, errCh, cancel)
 		}()
 
+		// Colors are stripped from output that is not a terminal, so there
+		// they are not rendered at all.
+		var stdout io.Writer = os.Stdout
+		colors := lipgloss.Writer.Profile > colorprofile.NoTTY
+		if colors {
+			stdout = lipgloss.Writer
+		}
+		printer := pretty.NewPrinter(stdout, colors)
+
 		var exitCode int
 		failed := false
 	loop:
@@ -235,8 +245,12 @@ func main() {
 						continue
 					}
 					fmt.Println(unquoted)
+				} else if node.Kind == Err {
+					// Output of println: its own escape sequences are
+					// stripped as well when stdout is not a terminal.
+					_, _ = lipgloss.Println(pretty.Print(node, !flagNoInline))
 				} else {
-					lipgloss.Println(pretty.Print(node, !flagNoInline))
+					_ = printer.Println(node, !flagNoInline)
 				}
 			case err := <-errCh:
 				fmt.Fprintln(os.Stderr, err)
@@ -525,7 +539,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.completionDocsArrived(), m.loader.wait())
 		}
 		m.appendNode(msg.node)
-		m.totalLines = msg.node.Bottom().LineNumber
+		m.totalLines = int(msg.node.Bottom().LineNumber)
 		m.restoreReloadPosition(msg.node)
 		return m, tea.Batch(m.completionDocsArrived(), m.loader.wait())
 
@@ -1676,7 +1690,7 @@ func (m *model) cursorPath() string {
 					path = "[" + quoted + "]" + path
 				}
 			} else if at.Index >= 0 {
-				path = "[" + strconv.Itoa(at.Index) + "]" + path
+				path = "[" + strconv.Itoa(int(at.Index)) + "]" + path
 			}
 		}
 		at = at.Parent
@@ -1757,7 +1771,7 @@ func (m *model) cursorKey() string {
 		_ = json.Unmarshal([]byte(at.Key), &v)
 		return v
 	}
-	return strconv.Itoa(at.Index)
+	return strconv.Itoa(int(at.Index))
 }
 
 func (m *model) findByPath(path []any) *Node {

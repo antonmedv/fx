@@ -113,7 +113,8 @@ func isNestedArrays(n *jsonx.Node) bool {
 
 	isValid := true
 	n.ForEach(func(child *jsonx.Node) {
-		if child.Kind != jsonx.Array {
+		// An empty array is not a row of a table.
+		if child.Kind != jsonx.Array || child.Size == 0 {
 			isValid = false
 			return
 		}

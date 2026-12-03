@@ -73,9 +73,9 @@ func (m *model) render() string {
 		isSelected := m.cursor == lineNumber
 		if isSelected {
 			if n.LineNumber == 0 {
-				cursorLineNumber = n.Parent.LineNumber
+				cursorLineNumber = int(n.Parent.LineNumber)
 			} else {
-				cursorLineNumber = n.LineNumber
+				cursorLineNumber = int(n.LineNumber)
 			}
 		}
 		if !m.showCursor {

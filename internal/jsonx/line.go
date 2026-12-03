@@ -41,7 +41,7 @@ func (p *LineParser) Parse() (*Node, error) {
 	node := &Node{
 		Kind:       String,
 		Value:      quoted,
-		LineNumber: p.lineNumber,
+		LineNumber: int32(p.lineNumber),
 		Depth:      0,
 	}
 	p.lineNumber++

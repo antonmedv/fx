@@ -210,7 +210,7 @@ func TestStart_StringNodeHasLineNumber(t *testing.T) {
 	errCh := make(chan error, 10)
 	engine.Start(parser, []string{".a"}, out, errCh, make(chan struct{}))
 	close(out)
-	require.Equal(t, 1, (<-out).LineNumber)
+	require.EqualValues(t, 1, (<-out).LineNumber)
 }
 
 func TestStart_CancelInterruptsRunningJS(t *testing.T) {
@@ -369,4 +369,23 @@ func TestStart_SaveRefusesNonJSONFile(t *testing.T) {
 			assert.Equal(t, original, string(data), "the file is untouched")
 		})
 	}
+}
+
+// valuesOnly fails the test when the engine reads the input into nodes.
+type valuesOnly struct {
+	*jsonx.JsonParser
+	t *testing.T
+}
+
+func (p valuesOnly) Parse() (*jsonx.Node, error) {
+	p.t.Error("the input was read into nodes")
+	return p.JsonParser.Parse()
+}
+
+func TestStart_ReadsInputStraightIntoValues(t *testing.T) {
+	parser := valuesOnly{jsonx.NewJsonParser(strings.NewReader("{\"a\": [1, 2]}\n{\"a\": [3]}"), false), t}
+	exitCode, outs, errs := runEngine(parser, []string{"x.a.length"})
+	assert.Equal(t, 0, exitCode)
+	assert.Empty(t, errs)
+	assert.Equal(t, []string{"2", "1"}, outs)
 }

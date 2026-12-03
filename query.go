@@ -160,7 +160,7 @@ func (m *model) appendOriginal(node *Node) {
 		o.bottom.Adjacent(node)
 	}
 	o.bottom = node
-	o.totalLines = node.Bottom().LineNumber
+	o.totalLines = int(node.Bottom().LineNumber)
 	if o.pending == nil {
 		o.pending = node
 	}
@@ -278,9 +278,9 @@ func (m *model) appendOutput(node *Node) {
 func (m *model) appendResult(node *Node) {
 	offset := m.totalLines
 	for it := node; it != nil; it = it.Next {
-		it.LineNumber += offset
+		it.LineNumber += int32(offset)
 	}
-	m.totalLines = node.Bottom().LineNumber
+	m.totalLines = int(node.Bottom().LineNumber)
 	m.appendNode(node)
 }
 
@@ -288,7 +288,7 @@ func (m *model) appendResult(node *Node) {
 func (m *model) appendText(text string, isErr bool) {
 	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
 		m.totalLines++
-		node := &Node{Kind: Err, Value: line, LineNumber: m.totalLines}
+		node := &Node{Kind: Err, Value: line, LineNumber: int32(m.totalLines)}
 		if isErr {
 			if m.queryErrors == nil {
 				m.queryErrors = make(map[*Node]struct{})

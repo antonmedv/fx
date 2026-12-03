@@ -25,21 +25,21 @@ func TestDeleteNode_ObjectScenarios(t *testing.T) {
 	require.NotNil(t, c)
 
 	// ensure size updated and comma on previous cleared
-	require.Equal(t, 2, obj.Size)
+	require.EqualValues(t, 2, obj.Size)
 
 	// delete last key c -> previous comma should be cleared and selection fallback
 	next2, ok := DeleteNode(c)
 	require.True(t, ok)
 	require.NotNil(t, next2)
 	// now only {"a":1}
-	require.Equal(t, 1, obj.Size)
+	require.EqualValues(t, 1, obj.Size)
 
 	// delete first/only key a -> object empty
 	a := obj.FindByPath([]any{"a"})
 	require.NotNil(t, a)
 	_, ok = DeleteNode(a)
 	require.True(t, ok)
-	require.Equal(t, 0, obj.Size)
+	require.EqualValues(t, 0, obj.Size)
 }
 
 func TestDeleteNode_ArrayScenarios(t *testing.T) {
@@ -63,21 +63,21 @@ func TestDeleteNode_ArrayScenarios(t *testing.T) {
 	two := arr.FindByPath([]any{2})
 	require.NotNil(t, two)
 	require.Equal(t, "40", two.Value)
-	require.Equal(t, 3, arr.Size)
+	require.EqualValues(t, 3, arr.Size)
 
 	// delete last element (now index 2 -> 40)
 	last := arr.FindByPath([]any{2})
 	require.NotNil(t, last)
 	_, ok = DeleteNode(last)
 	require.True(t, ok)
-	require.Equal(t, 2, arr.Size)
+	require.EqualValues(t, 2, arr.Size)
 
 	// delete first element (10)
 	first := arr.FindByPath([]any{0})
 	require.NotNil(t, first)
 	_, ok = DeleteNode(first)
 	require.True(t, ok)
-	require.Equal(t, 1, arr.Size)
+	require.EqualValues(t, 1, arr.Size)
 	only := arr.FindByPath([]any{0})
 	require.NotNil(t, only)
 	require.Equal(t, "30", only.Value)
@@ -85,7 +85,7 @@ func TestDeleteNode_ArrayScenarios(t *testing.T) {
 	// delete the only element
 	_, ok = DeleteNode(only)
 	require.True(t, ok)
-	require.Equal(t, 0, arr.Size)
+	require.EqualValues(t, 0, arr.Size)
 }
 
 func TestDeleteNode_EdgeCases(t *testing.T) {
@@ -105,7 +105,7 @@ func TestDeleteNode_EdgeCases(t *testing.T) {
 	// arr should become [3]
 	arr := root.FindByPath([]any{"arr"})
 	require.NotNil(t, arr)
-	require.Equal(t, 1, arr.Size)
+	require.EqualValues(t, 1, arr.Size)
 	el := root.FindByPath([]any{"arr", 0})
 	require.NotNil(t, el)
 	require.Equal(t, Number, el.Kind)

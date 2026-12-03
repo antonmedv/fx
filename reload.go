@@ -238,7 +238,7 @@ func (m *model) cursorReloadPos() *reloadPos {
 			}
 			path = append([]any{key}, path...)
 		} else {
-			path = append([]any{it.Index}, path...)
+			path = append([]any{int(it.Index)}, path...)
 		}
 	}
 	return &reloadPos{doc: doc, path: path, row: m.cursor}
