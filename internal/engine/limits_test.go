@@ -64,7 +64,7 @@ func TestTimeout_StopsNeverEndingQuery(t *testing.T) {
 }
 
 func TestTimeout_StopsAllocatingQuery(t *testing.T) {
-	code, _, errs, took := run(t, `[1,2,3]`, `chunk(0)`, true, 200*time.Millisecond)
+	code, _, errs, took := run(t, `[1,2,3]`, `x => { const a = []; while (true) a.push(x) }`, true, 200*time.Millisecond)
 	assert.Equal(t, 1, code)
 	require.Len(t, errs, 1)
 	assert.Equal(t, "Query stopped: it took longer than 200ms", errs[0])
@@ -107,6 +107,18 @@ func TestZipEmptyInput(t *testing.T) {
 	assert.Empty(t, errs)
 	require.Len(t, outs, 1)
 	assert.Equal(t, "[]", outs[0].String())
+}
+
+func TestChunkInvalidSize(t *testing.T) {
+	for _, size := range []string{"0", "-1", "1.5", "NaN", "undefined", "'2'"} {
+		t.Run(size, func(t *testing.T) {
+			code, outs, errs, _ := run(t, `[1, 2, 3]`, "chunk("+size+")", true, time.Second)
+			assert.Equal(t, 1, code)
+			assert.Empty(t, outs)
+			require.Len(t, errs, 1)
+			assert.Contains(t, errs[0], "the size must be a positive integer")
+		})
+	}
 }
 
 func TestStringify_DeepOutputIsLinear(t *testing.T) {
