@@ -37,6 +37,18 @@ void async function main() {
     t.equal(stdout, '[]\n')
   })
 
+  await test('chunk rejects a size that is not a positive integer', async t => {
+    const {spawnSync} = await import('node:child_process')
+    for (const size of ['0', '-1', '1.5']) {
+      const {status, stderr, error} = spawnSync(process.execPath, ['index.js', `chunk(${size})`], {
+        input: '[1,2,3]', encoding: 'utf8', timeout: 2000
+      })
+      t.ifError(error)
+      t.equal(status, 1)
+      t.ok(stderr.includes('the size must be a positive integer'), stderr)
+    }
+  })
+
   await test('properly formatted', async t => {
     const {stdout} = await run([{'greeting': 'hello world'}])
     t.deepEqual(stdout, '[\n  {\n    "greeting": "hello world"\n  }\n]\n')
