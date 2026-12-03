@@ -168,7 +168,7 @@ func newQueryModel(t *testing.T, docs ...string) *model {
 		m.appendNode(node)
 	}
 	if m.bottom != nil {
-		m.totalLines = m.bottom.Bottom().LineNumber
+		m.totalLines = int(m.bottom.Bottom().LineNumber)
 	}
 	return m
 }
@@ -254,7 +254,7 @@ func TestQuery_LineNumbersAcrossDocuments(t *testing.T) {
 
 	var nums []int
 	for it := m.top; it != nil; it = it.Next {
-		nums = append(nums, it.LineNumber)
+		nums = append(nums, int(it.LineNumber))
 	}
 	require.Equal(t, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, nums)
 	require.Equal(t, 11, m.totalLines)

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dop251/goja"
+
 	"github.com/antonmedv/fx/internal/engine"
 	"github.com/antonmedv/fx/internal/format"
 	"github.com/antonmedv/fx/internal/jsonpath"
@@ -165,13 +167,25 @@ type nonEmptyParser struct {
 
 func (p *nonEmptyParser) Parse() (*jsonx.Node, error) {
 	node, err := p.Parser.Parse()
+	return node, p.check(err)
+}
+
+// ParseValue is Parse for the values the engine reads straight into JS.
+func (p *nonEmptyParser) ParseValue(vm *goja.Runtime) (goja.Value, error) {
+	value, err := engine.ParseValue(p.Parser, vm)
+	return value, p.check(err)
+}
+
+// check returns err, or errEmptyInput for the end of an input that held
+// no value.
+func (p *nonEmptyParser) check(err error) error {
 	if err == io.EOF && !p.parsed {
-		return nil, errEmptyInput
+		return errEmptyInput
 	}
 	if err == nil {
 		p.parsed = true
 	}
-	return node, err
+	return err
 }
 
 type inputSource int

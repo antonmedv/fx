@@ -21,20 +21,23 @@ const (
 	Undefined
 )
 
+// Node is a line of the viewer. A large input has a node for every value
+// and closing bracket, so the fields are ordered and sized to keep it
+// small: see TestNodeSize.
 type Node struct {
 	Prev, Next, End *Node
 	Parent          *Node
 	Collapsed       *Node
-	Depth           uint8
-	Kind            Kind
+	ChunkEnd        *Node
 	Key             string
 	Value           string
-	Size            int
 	Chunk           string
-	ChunkEnd        *Node
+	Size            int32
+	Index           int32
+	LineNumber      int32
+	Depth           uint8
+	Kind            Kind
 	Comma           bool
-	Index           int
-	LineNumber      int
 }
 
 // Append ands a node as a child to the current node (body of {...} or [...]).
@@ -275,7 +278,7 @@ func (n *Node) findChildByIndex(index int) *Node {
 		at = n.Next
 	}
 	for at != nil && at != n.End {
-		if at.Index == index {
+		if int(at.Index) == index {
 			return at
 		}
 		if at.End != nil {
@@ -355,7 +358,7 @@ func (n *Node) Paths(paths *[]string, nodes *[]*Node) {
 				path = prefix + "[" + quoted + "]"
 			}
 		} else if n.Index >= 0 {
-			path = prefix + "[" + strconv.Itoa(n.Index) + "]"
+			path = prefix + "[" + strconv.Itoa(int(n.Index)) + "]"
 		}
 		return path
 	}
@@ -400,7 +403,13 @@ func (n *Node) Paths(paths *[]string, nodes *[]*Node) {
 	}
 }
 
+// ForEach calls cb for each child of n, but not for their children.
 func (n *Node) ForEach(cb func(*Node)) {
+	if !n.HasChildren() {
+		// Next is not a child then, but what follows n, to the end of
+		// the document.
+		return
+	}
 	it := n.Next
 	for it != nil && it != n.End {
 		cb(it)

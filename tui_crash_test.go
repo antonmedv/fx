@@ -33,7 +33,7 @@ func loadModel(t *testing.T, input string, width, height int) *model {
 		}
 		m.appendNode(node)
 	}
-	m.totalLines = m.bottom.Bottom().LineNumber
+	m.totalLines = int(m.bottom.Bottom().LineNumber)
 	return m
 }
 
@@ -248,6 +248,6 @@ func TestDelete_WrappedStringUnderHead(t *testing.T) {
 	requireListSound(t, m)
 	requireNotDeleted(t, m)
 	keys(m, "k", "k", "d", "d")
-	require.Equal(t, 3, m.top.Size)
+	require.EqualValues(t, 3, m.top.Size)
 	requireListSound(t, m)
 }

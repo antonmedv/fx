@@ -36,6 +36,14 @@ type Parser interface {
 	More() (bool, error)
 }
 
+// ValueParser is a Parser that also parses straight into JS values, which
+// takes less memory than converting the nodes of Parse.
+type ValueParser interface {
+	Parser
+	// ParseValue returns the next value as Parse followed by ToValue does.
+	ParseValue(vm *goja.Runtime) (goja.Value, error)
+}
+
 type Error struct {
 	error string
 }
@@ -188,7 +196,7 @@ func start(parser Parser, args []string, out chan *jsonx.Node, errCh chan error,
 			return fail(nil)
 		}
 
-		node, err := parser.Parse()
+		input, err := ParseValue(parser, vm)
 		if err != nil {
 			if err == io.EOF {
 				break
@@ -198,11 +206,6 @@ func start(parser Parser, args []string, out chan *jsonx.Node, errCh chan error,
 		}
 		values++
 
-		input, err := node.ToValue(vm)
-		if err != nil {
-			sendErr(errCh, err, cancel)
-			return 1
-		}
 		output, exit, err := callMain(main, input)
 		if exit != nil {
 			return exit.Code
@@ -220,6 +223,19 @@ func start(parser Parser, args []string, out chan *jsonx.Node, errCh chan error,
 	}
 
 	return 0
+}
+
+// ParseValue returns the next value of parser as a JS value: straight from
+// the input, if parser is a ValueParser.
+func ParseValue(parser Parser, vm *goja.Runtime) (goja.Value, error) {
+	if p, ok := parser.(ValueParser); ok {
+		return p.ParseValue(vm)
+	}
+	node, err := parser.Parse()
+	if err != nil {
+		return nil, err
+	}
+	return node.ToValue(vm)
 }
 
 func isCancelled(cancel <-chan struct{}) bool {

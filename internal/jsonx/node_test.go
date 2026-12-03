@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,6 +88,26 @@ func TestNode_ForEach_Empty(t *testing.T) {
 	assert.False(t, called)
 }
 
+// TestNode_ForEach_EmptyWithSiblings checks that what follows an empty
+// array or object is not taken for its children: walking it for every
+// empty array made printing quadratic.
+func TestNode_ForEach_EmptyWithSiblings(t *testing.T) {
+	n, err := Parse([]byte(`{"a": [], "b": {}, "c": 1, "d": [2]}`))
+	require.NoError(t, err)
+
+	for _, key := range []string{"a", "b", "c"} {
+		n.FindByPath([]any{key}).ForEach(func(node *Node) {
+			t.Errorf("%s has no children, got %s", key, node.Value)
+		})
+	}
+
+	var values []string
+	n.FindByPath([]any{"d"}).ForEach(func(node *Node) {
+		values = append(values, node.Value)
+	})
+	assert.Equal(t, []string{"2"}, values)
+}
+
 func TestNode_ForEach_SkipsNested(t *testing.T) {
 	n, err := Parse([]byte(`{"a": {"b": 1}, "c": [2, {"d": 3}]}`))
 	require.NoError(t, err)
@@ -153,4 +174,11 @@ func TestInDocument(t *testing.T) {
 	require.False(t, c.IsLinked())
 	require.True(t, key(`"e"`).InDocument())
 	require.True(t, root.InDocument())
+}
+
+// TestNodeSize keeps the node from growing unnoticed: a large input has
+// millions of them, and Go allocates in size classes, so a byte more than
+// 112 costs 16.
+func TestNodeSize(t *testing.T) {
+	require.LessOrEqual(t, unsafe.Sizeof(Node{}), uintptr(112))
 }

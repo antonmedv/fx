@@ -81,31 +81,6 @@ func (n *Node) ToValue(vm *goja.Runtime) (goja.Value, error) {
 
 func (n *Node) toValue(vm *goja.Runtime) (goja.Value, *ValueError) {
 	switch n.Kind {
-	case Null:
-		return goja.Null(), nil
-
-	case Bool:
-		return vm.ToValue(n.Value == "true"), nil
-
-	case Number:
-		i, ok := ParseNumber(n.Value)
-		if ok {
-			return vm.ToValue(i), nil
-		}
-		// Out of range, as 1e400, is ±Inf, as JSON.parse reads it.
-		f, err := strconv.ParseFloat(n.Value, 64)
-		if err != nil && !errors.Is(err, strconv.ErrRange) {
-			return nil, &ValueError{kind: "number", token: n.Value}
-		}
-		return vm.ToValue(f), nil
-
-	case String:
-		unquoted, err := utils.Unquote(n.Value)
-		if err != nil {
-			return nil, &ValueError{kind: "string", token: n.Value}
-		}
-		return vm.ToValue(unquoted), nil
-
 	case Object:
 		obj := vm.NewObject()
 
@@ -127,8 +102,7 @@ func (n *Node) toValue(vm *goja.Runtime) (goja.Value, *ValueError) {
 					verr.path = append(verr.path, keyPath(key))
 					return nil, verr
 				}
-				// Define, not Set: Set would call the __proto__ setter.
-				if err := obj.DefineDataProperty(key, value, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE); err != nil {
+				if !defineProperty(obj, key, value) {
 					return nil, &ValueError{kind: "key", token: it.Key}
 				}
 
@@ -152,7 +126,7 @@ func (n *Node) toValue(vm *goja.Runtime) (goja.Value, *ValueError) {
 			for i := 0; it != nil && it != n.End; i++ {
 				value, verr := it.toValue(vm)
 				if verr != nil {
-					verr.path = append(verr.path, "["+strconv.Itoa(i)+"]")
+					verr.path = append(verr.path, indexPath(i))
 					return nil, verr
 				}
 				arr = append(arr, value)
@@ -162,12 +136,44 @@ func (n *Node) toValue(vm *goja.Runtime) (goja.Value, *ValueError) {
 		}
 
 		return vm.NewArray(arr...), nil
+	}
+	return scalarValue(vm, n.Kind, n.Value)
+}
+
+// scalarValue converts a value that is not an object or an array, given as
+// its text in the input.
+func scalarValue(vm *goja.Runtime, kind Kind, text string) (goja.Value, *ValueError) {
+	switch kind {
+	case Null:
+		return goja.Null(), nil
+
+	case Bool:
+		return vm.ToValue(text == "true"), nil
+
+	case Number:
+		i, ok := ParseNumber(text)
+		if ok {
+			return vm.ToValue(i), nil
+		}
+		// Out of range, as 1e400, is ±Inf, as JSON.parse reads it.
+		f, err := strconv.ParseFloat(text, 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
+			return nil, &ValueError{kind: "number", token: text}
+		}
+		return vm.ToValue(f), nil
+
+	case String:
+		unquoted, err := utils.Unquote(text)
+		if err != nil {
+			return nil, &ValueError{kind: "string", token: text}
+		}
+		return vm.ToValue(unquoted), nil
 
 	case NaN:
 		return vm.ToValue(math.NaN()), nil
 
 	case Infinity:
-		if n.Value[0] == '-' {
+		if text[0] == '-' {
 			return vm.ToValue(math.Inf(-1)), nil
 		}
 		return vm.ToValue(math.Inf(1)), nil
@@ -177,6 +183,13 @@ func (n *Node) toValue(vm *goja.Runtime) (goja.Value, *ValueError) {
 	return goja.Undefined(), nil
 }
 
+// defineProperty sets a property of an object read from JSON, and reports
+// whether it could.
+func defineProperty(obj *goja.Object, key string, value goja.Value) bool {
+	// Define, not Set: Set would call the __proto__ setter.
+	return obj.DefineDataProperty(key, value, goja.FLAG_TRUE, goja.FLAG_TRUE, goja.FLAG_TRUE) == nil
+}
+
 // keyPath is the path segment of an object key: .key or ["key"].
 func keyPath(key string) string {
 	if jsonpath.Identifier.MatchString(key) {
@@ -184,6 +197,11 @@ func keyPath(key string) string {
 	}
 	quoted, _ := json.Marshal(key)
 	return "[" + string(quoted) + "]"
+}
+
+// indexPath is the path segment of an array element.
+func indexPath(i int) string {
+	return "[" + strconv.Itoa(i) + "]"
 }
 
 // nextSibling returns the node after n and all its children and wrap chunks.

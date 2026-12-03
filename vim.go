@@ -39,7 +39,7 @@ func findNode(m *model, line int) *Node {
 			return nil
 		}
 
-		if node.LineNumber == line {
+		if int(node.LineNumber) == line {
 			return node
 		}
 	}

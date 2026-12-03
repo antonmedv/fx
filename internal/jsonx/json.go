@@ -20,14 +20,16 @@ type JsonParser struct {
 	end            int
 	eof            bool
 	char           byte
-	lineNumber     int
+	lineNumber     int32
 	realLineNumber int
 	depth          uint8
 	count          int
-	err            error // error found by More, until Recover
-	readFailed     bool  // err is a read error: no more input
-	nesting        int   // Depth without wrapping, to limit recursion.
-	valueStart     int   // Offset in data of the value being parsed.
+	err            error  // error found by More, until Recover
+	readFailed     bool   // err is a read error: no more input
+	nesting        int    // Depth without wrapping, to limit recursion.
+	valueStart     int    // Offset in data of the value being parsed.
+	nodes          []Node // Allocated for the value being parsed, not in use yet.
+	taken          int    // How many nodes the value being parsed has.
 }
 
 // MaxNesting is the deepest nesting of arrays and objects parsed, as in
@@ -113,30 +115,48 @@ func (p *JsonParser) skipBOM() {
 }
 
 func (p *JsonParser) Parse() (node *Node, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			if e, ok := r.(readError); ok {
-				p.failRead(e.err)
-				node, err = nil, e.err
-				return
-			}
-			err = p.errorSnippet(fmt.Sprintf("%v", r))
-		}
-	}()
-	if p.err != nil {
-		return nil, p.err
+	defer p.recoverError(&err)
+	if err := p.start(); err != nil {
+		return nil, err
 	}
-	p.nesting = 0
-	p.markValueStart()
-	p.skipWhitespace()
-	if p.eof {
-		return nil, io.EOF
-	}
-	p.markValueStart()
 	node = p.parseValue(true)
 	p.count++
 	p.markValueStart() // Parsed: nothing to recover before here.
 	return
+}
+
+// start readies the parser for the next value, or returns why there is
+// none: io.EOF at the end of the input.
+func (p *JsonParser) start() error {
+	if p.err != nil {
+		return p.err
+	}
+	p.compact()
+	// A node keeps the nodes allocated with it in memory, and through their
+	// links the rest of their value. So values share no slab: a caller
+	// that lets go of each value would still hold all of them.
+	p.nodes, p.taken = nil, 0
+	p.nesting = 0
+	p.markValueStart()
+	p.skipWhitespace()
+	if p.eof {
+		return io.EOF
+	}
+	p.markValueStart()
+	return nil
+}
+
+// recoverError turns the panic of a syntax or read error into err. The
+// value being parsed is lost.
+func (p *JsonParser) recoverError(err *error) {
+	if r := recover(); r != nil {
+		if e, ok := r.(readError); ok {
+			p.failRead(e.err)
+			*err = e.err
+			return
+		}
+		*err = p.errorSnippet(fmt.Sprintf("%v", r))
+	}
 }
 
 // More reports whether input remains after the values parsed so far. It
@@ -235,6 +255,32 @@ func (p *JsonParser) Recover() (node *Node) {
 	return textNode
 }
 
+const (
+	// compactAfter is how much parsed input is held before it is dropped.
+	compactAfter = 64 * 1024
+	// maxIdleBuffer is the largest buffer kept once most of it is unused.
+	maxIdleBuffer = 1024 * 1024
+)
+
+// compact drops the input of the values already parsed, so a long stream
+// is not held in memory. What an error snippet looks back at is kept. It
+// runs only where Parse starts a value: a value is parsed by offsets into
+// data, and its start is marked right after.
+func (p *JsonParser) compact() {
+	drop := p.end - 1 - snippetBytes
+	if drop < compactAfter {
+		return
+	}
+	rest := p.data[drop:]
+	if cap(p.data) > maxIdleBuffer && len(rest) < cap(p.data)/4 {
+		// A large value was read: let go of its buffer too.
+		p.data = append([]byte(nil), rest...)
+	} else {
+		p.data = p.data[:copy(p.data, rest)]
+	}
+	p.end -= drop
+}
+
 func (p *JsonParser) refill() {
 	// A reader may return no bytes and no error; give up after many such
 	// reads, as bufio does, instead of looping forever.
@@ -304,7 +350,7 @@ func (p *JsonParser) set(pos int) {
 	p.char = p.data[p.end]
 }
 
-func (p *JsonParser) lineNumberPlusPlus() int {
+func (p *JsonParser) lineNumberPlusPlus() int32 {
 	n := p.lineNumber
 	p.lineNumber++
 	return n
@@ -354,12 +400,7 @@ func (p *JsonParser) parseValue(root bool) *Node {
 }
 
 func (p *JsonParser) parseString() *Node {
-	return &Node{
-		Kind:       String,
-		Depth:      p.depth,
-		Value:      p.scanString(),
-		LineNumber: p.lineNumberPlusPlus(),
-	}
+	return p.node(String, p.scanString())
 }
 
 func (p *JsonParser) scanString() string {
@@ -426,12 +467,14 @@ func (p *JsonParser) parseMinus() *Node {
 }
 
 func (p *JsonParser) parseNumber(start int) *Node {
-	num := &Node{
-		Kind:       Number,
-		Depth:      p.depth,
-		LineNumber: p.lineNumberPlusPlus(),
-	}
+	num := p.node(Number, "")
+	num.Value = p.scanNumber(start)
+	return num
+}
 
+// scanNumber returns the text of the number that starts at start, with
+// its first digit as the current character.
+func (p *JsonParser) scanNumber(start int) string {
 	// Leading zero
 	if p.char == '0' {
 		p.next()
@@ -466,17 +509,11 @@ func (p *JsonParser) parseNumber(start int) *Node {
 		}
 	}
 
-	num.Value = string(p.data[start : p.end-1])
-	return num
+	return string(p.data[start : p.end-1])
 }
 
 func (p *JsonParser) parseObject() *Node {
-	object := &Node{
-		Kind:       Object,
-		Depth:      p.depth,
-		LineNumber: p.lineNumberPlusPlus(),
-	}
-	object.Value = curlyBracketOpen
+	object := p.node(Object, curlyBracketOpen)
 
 	p.next()
 	p.skipWhitespace()
@@ -533,12 +570,7 @@ func (p *JsonParser) parseObject() *Node {
 		}
 
 		if p.char == '}' {
-			closeBracket := &Node{
-				Kind:       Object,
-				Depth:      p.depth,
-				LineNumber: p.lineNumberPlusPlus(),
-			}
-			closeBracket.Value = curlyBracketClose
+			closeBracket := p.node(Object, curlyBracketClose)
 			closeBracket.Parent = object
 			closeBracket.Index = -1
 			object.Append(closeBracket)
@@ -551,12 +583,7 @@ func (p *JsonParser) parseObject() *Node {
 }
 
 func (p *JsonParser) parseArray() *Node {
-	arr := &Node{
-		Kind:       Array,
-		Depth:      p.depth,
-		LineNumber: p.lineNumberPlusPlus(),
-	}
-	arr.Value = squareBracketOpen
+	arr := p.node(Array, squareBracketOpen)
 
 	p.next()
 	p.skipWhitespace()
@@ -572,7 +599,7 @@ func (p *JsonParser) parseArray() *Node {
 		value := p.parseValue(false)
 		value.Parent = arr
 		arr.Size += 1
-		value.Index = i
+		value.Index = int32(i)
 		p.leave()
 
 		arr.Append(value)
@@ -595,12 +622,7 @@ func (p *JsonParser) parseArray() *Node {
 		}
 
 		if p.char == ']' {
-			closeBracket := &Node{
-				Kind:       Array,
-				Depth:      p.depth,
-				LineNumber: p.lineNumberPlusPlus(),
-			}
-			closeBracket.Value = squareBracketClose
+			closeBracket := p.node(Array, squareBracketClose)
 			closeBracket.Parent = arr
 			closeBracket.Index = -1
 			arr.Append(closeBracket)
@@ -612,7 +634,96 @@ func (p *JsonParser) parseArray() *Node {
 	}
 }
 
+const (
+	// nodeSlab is how many nodes a large value allocates at once: 7 pages
+	// of memory.
+	nodeSlab = 512
+	// slabAfter is how many nodes make a value large. The nodes left
+	// unused in its last slab are then an eighth of it at most.
+	slabAfter = 8 * nodeSlab
+)
+
+// node returns a new node of a value or a bracket: at the current depth,
+// on the next line. A large value allocates many nodes at once, which
+// takes less time for the millions of a large input. Those are freed
+// together.
+func (p *JsonParser) node(kind Kind, value string) *Node {
+	var n *Node
+	if p.taken < slabAfter {
+		n = new(Node)
+	} else {
+		if len(p.nodes) == 0 {
+			p.nodes = make([]Node, nodeSlab)
+		}
+		n = &p.nodes[0]
+		p.nodes = p.nodes[1:]
+	}
+	p.taken++
+	n.Kind = kind
+	n.Depth = p.depth
+	n.Value = value
+	n.LineNumber = p.lineNumberPlusPlus()
+	return n
+}
+
 func (p *JsonParser) parseKeyword(name string, kind Kind) *Node {
+	return p.node(kind, p.scanKeyword(name))
+}
+
+func (p *JsonParser) parseNullOrNan() *Node {
+	return p.node(p.scanNullOrNan())
+}
+
+func (p *JsonParser) parseNan(start int) *Node {
+	return p.node(NaN, p.scanNan(start))
+}
+
+func (p *JsonParser) parseInfinity(start int) *Node {
+	return p.node(Infinity, p.scanInfinity(start))
+}
+
+// scanScalar returns the kind and the text of the value at the current
+// character, which is not a string, an object or an array. parseValue reads
+// the same values into nodes.
+func (p *JsonParser) scanScalar() (Kind, string) {
+	switch p.char {
+	case '-':
+		start := p.end - 1
+		p.next()
+		switch p.char {
+		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			return Number, p.scanNumber(start)
+		}
+		if !p.strict {
+			switch p.char {
+			case 'n', 'N':
+				return NaN, p.scanNan(start)
+			case 'i', 'I':
+				return Infinity, p.scanInfinity(start)
+			}
+		}
+		panic(fmt.Sprintf("Invalid character %s in number", p.quotedChar()))
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		return Number, p.scanNumber(p.end - 1)
+	case 't':
+		return Bool, p.scanKeyword("true")
+	case 'f':
+		return Bool, p.scanKeyword("false")
+	case 'n':
+		return p.scanNullOrNan()
+	case 'N':
+		return NaN, p.scanNan(p.end - 1)
+	case 'i', 'I':
+		return Infinity, p.scanInfinity(p.end - 1)
+	case 'u':
+		if !p.strict {
+			return Undefined, p.scanKeyword("undefined")
+		}
+	}
+	panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
+}
+
+func (p *JsonParser) scanKeyword(name string) string {
 	start := p.end - 1
 	for i := 1; i < len(name); i++ {
 		p.next()
@@ -622,19 +733,13 @@ func (p *JsonParser) parseKeyword(name string, kind Kind) *Node {
 	}
 	p.next()
 	if isEndOfValue(p.char) {
-		keyword := &Node{
-			Kind:       kind,
-			Depth:      p.depth,
-			Value:      string(p.data[start : p.end-1]),
-			LineNumber: p.lineNumberPlusPlus(),
-		}
-		return keyword
+		return string(p.data[start : p.end-1])
 	}
 
 	panic(fmt.Sprintf("Unexpected character %s in keyword", p.quotedChar()))
 }
 
-func (p *JsonParser) parseNullOrNan() *Node {
+func (p *JsonParser) scanNullOrNan() (Kind, string) {
 	p.next()
 	if p.char == 'u' {
 		p.next()
@@ -643,23 +748,18 @@ func (p *JsonParser) parseNullOrNan() *Node {
 			if p.char == 'l' {
 				p.next()
 				if isEndOfValue(p.char) {
-					return &Node{
-						Kind:       Null,
-						Depth:      p.depth,
-						Value:      "null",
-						LineNumber: p.lineNumberPlusPlus(),
-					}
+					return Null, "null"
 				}
 			}
 		}
 	} else if p.char == 'a' {
 		p.back() // Put back the 'a'.
-		return p.parseNan(p.end - 1)
+		return NaN, p.scanNan(p.end - 1)
 	}
 	panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 }
 
-func (p *JsonParser) parseNan(start int) *Node {
+func (p *JsonParser) scanNan(start int) string {
 	if p.strict {
 		panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 	}
@@ -669,12 +769,7 @@ func (p *JsonParser) parseNan(start int) *Node {
 		if p.char == 'n' || p.char == 'N' {
 			p.next()
 			if isEndOfValue(p.char) {
-				return &Node{
-					Kind:       NaN,
-					Depth:      p.depth,
-					Value:      string(p.data[start : p.end-1]),
-					LineNumber: p.lineNumberPlusPlus(),
-				}
+				return string(p.data[start : p.end-1])
 			}
 		}
 	}
@@ -682,7 +777,7 @@ func (p *JsonParser) parseNan(start int) *Node {
 	panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 }
 
-func (p *JsonParser) parseInfinity(start int) *Node {
+func (p *JsonParser) scanInfinity(start int) string {
 	if p.strict {
 		panic(fmt.Sprintf("Unexpected character %s", p.quotedChar()))
 	}
@@ -692,12 +787,7 @@ func (p *JsonParser) parseInfinity(start int) *Node {
 		if p.char == 'f' || p.char == 'F' {
 			p.next()
 			if isEndOfValue(p.char) {
-				return &Node{
-					Kind:       Infinity,
-					Depth:      p.depth,
-					Value:      string(p.data[start : p.end-1]),
-					LineNumber: p.lineNumberPlusPlus(),
-				}
+				return string(p.data[start : p.end-1])
 			}
 			if p.char == 'i' {
 				p.next()
@@ -710,12 +800,7 @@ func (p *JsonParser) parseInfinity(start int) *Node {
 							if p.char == 'y' {
 								p.next()
 								if isEndOfValue(p.char) {
-									return &Node{
-										Kind:       Infinity,
-										Depth:      p.depth,
-										Value:      string(p.data[start : p.end-1]),
-										LineNumber: p.lineNumberPlusPlus(),
-									}
+									return string(p.data[start : p.end-1])
 								}
 							}
 						}

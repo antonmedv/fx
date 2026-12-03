@@ -36,7 +36,7 @@ func prepare(t *testing.T, opts ...options) *teatest.TestModel {
 			top:        head,
 			head:       head,
 			bottom:     head,
-			totalLines: head.Bottom().LineNumber,
+			totalLines: int(head.Bottom().LineNumber),
 			search:     newSearch(),
 		},
 		eof:          true,
