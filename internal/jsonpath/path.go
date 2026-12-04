@@ -1,8 +1,10 @@
 package jsonpath
 
 import (
+	"encoding/json"
 	"regexp"
 	"strconv"
+	"strings"
 	"unicode"
 )
 
@@ -123,22 +125,27 @@ func Split(p string) ([]any, bool) {
 			switch ch {
 			case '"':
 				state = indexEnd
+				if strings.Contains(s, "\\") {
+					// The key is as a JSON string quotes it: decode the escapes.
+					var key string
+					if err := json.Unmarshal([]byte(`"`+s+`"`), &key); err != nil {
+						return path, false
+					}
+					s = key
+				}
 				path = append(path, s)
 				s = ""
 			case '\\':
 				state = doubleQuoteEscape
+				s += string(ch)
 			default:
 				s += string(ch)
 			}
 
 		case doubleQuoteEscape:
-			switch ch {
-			case '"':
-				state = doubleQuote
-				s += string(ch)
-			default:
-				return path, false
-			}
+			// Any escape is kept as is, and decoded at the closing quote.
+			state = doubleQuote
+			s += string(ch)
 
 		case singleQuote:
 			switch ch {

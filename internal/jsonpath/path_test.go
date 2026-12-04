@@ -192,3 +192,24 @@ func TestJoin(t *testing.T) {
 		})
 	}
 }
+
+func Test_SplitPath_jsonEscapes(t *testing.T) {
+	tests := []struct {
+		input string
+		want  []any
+	}{
+		{input: `["a\\b"]`, want: []any{`a\b`}},
+		{input: `["a\nb"]`, want: []any{"a\nb"}},
+		{input: `["a\/b"]`, want: []any{"a/b"}},
+		{input: `["café"]`, want: []any{"café"}},
+		{input: `["😀"]`, want: []any{"😀"}},
+		{input: `.foo["a\\"]["b\"c"]`, want: []any{"foo", `a\`, `b"c`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			p, ok := jsonpath.Split(tt.input)
+			require.True(t, ok)
+			require.Equal(t, tt.want, p)
+		})
+	}
+}
