@@ -834,6 +834,24 @@ func TestYAML(t *testing.T) {
 		_, err := vm.RunString(`YAML.parse('invalid: [unclosed')`)
 		assert.Error(t, err)
 	})
+
+	t.Run("YAML.parse inf and nan", func(t *testing.T) {
+		result, err := vm.RunString(`const v = YAML.parse('a: .inf\nb: -.inf\nc: .nan\nd: [.Inf]'); [v.a, v.b, Number.isNaN(v.c), v.d[0]].join()`)
+		require.NoError(t, err)
+		assert.Equal(t, "Infinity,-Infinity,true,Infinity", result.String())
+	})
+
+	t.Run("YAML.parse big integer", func(t *testing.T) {
+		result, err := vm.RunString(`String(YAML.parse('a: 12345678901234567890').a)`)
+		require.NoError(t, err)
+		assert.Equal(t, "12345678901234567890", result.String())
+	})
+
+	t.Run("YAML.parse empty", func(t *testing.T) {
+		result, err := vm.RunString(`YAML.parse('')`)
+		require.NoError(t, err)
+		assert.True(t, goja.IsNull(result))
+	})
 }
 
 // TestMAML tests MAML.parse and MAML.stringify.
