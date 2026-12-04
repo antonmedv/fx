@@ -182,3 +182,15 @@ func TestInDocument(t *testing.T) {
 func TestNodeSize(t *testing.T) {
 	require.LessOrEqual(t, unsafe.Sizeof(Node{}), uintptr(112))
 }
+
+// Keys are JSON strings: \/ and surrogate pairs are escapes Go can't unquote.
+func TestNode_FindByPathDecodesJsonEscapesInKey(t *testing.T) {
+	n, err := Parse([]byte(`{"a\/b": {"\ud83d\ude80": 1}}`))
+	require.NoError(t, err)
+	v := n.FindByPath([]any{"a/b", "🚀"})
+	require.NotNil(t, v)
+	require.Equal(t, "1", v.Value)
+
+	keys, _ := n.Children()
+	require.Equal(t, []string{"a/b"}, keys)
+}

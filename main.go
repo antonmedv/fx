@@ -1683,7 +1683,7 @@ func (m *model) cursorPath() string {
 			}
 			if at.Key != "" {
 				quoted := at.Key
-				unquoted, err := strconv.Unquote(quoted)
+				unquoted, err := utils.Unquote(quoted)
 				if err == nil && jsonpath.Identifier.MatchString(unquoted) {
 					path = "." + unquoted + path
 				} else {
