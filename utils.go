@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/dop251/goja"
@@ -16,6 +15,7 @@ import (
 	"github.com/antonmedv/fx/internal/format"
 	"github.com/antonmedv/fx/internal/jsonpath"
 	"github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/utils"
 )
 
 // lookup returns the first set, non-empty environment variable of names,
@@ -145,7 +145,7 @@ func safeSlice(s string, start, end int) string {
 
 func isRefNode(n *jsonx.Node) (string, bool) {
 	if n.Kind == jsonx.String && len(n.Key) == 6 && string(n.Key) == `"$ref"` {
-		value, err := strconv.Unquote(n.Value)
+		value, err := utils.Unquote(n.Value)
 		if err == nil {
 			_, ok := jsonpath.ParseSchemaRef(value)
 			if ok {

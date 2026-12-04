@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/antonmedv/fx/internal/jsonpath"
+	"github.com/antonmedv/fx/internal/utils"
 )
 
 type Kind byte
@@ -255,7 +256,7 @@ func (n *Node) findChildByKey(key string) *Node {
 	}
 	for it != nil && it != n.End {
 		if it.Key != "" {
-			if k, err := strconv.Unquote(it.Key); err == nil && k == key {
+			if k, err := utils.Unquote(it.Key); err == nil && k == key {
 				return it
 			}
 		}
@@ -316,7 +317,7 @@ func (n *Node) Children() ([]string, []*Node) {
 	for it != nil && it != n.End {
 		if it.Key != "" {
 			key := it.Key
-			unquoted, err := strconv.Unquote(key)
+			unquoted, err := utils.Unquote(key)
 			if err == nil {
 				key = unquoted
 			}
@@ -351,7 +352,7 @@ func (n *Node) Paths(paths *[]string, nodes *[]*Node) {
 		var path string
 		if n.Key != "" {
 			quoted := n.Key
-			unquoted, err := strconv.Unquote(quoted)
+			unquoted, err := utils.Unquote(quoted)
 			if err == nil && jsonpath.Identifier.MatchString(unquoted) {
 				path = prefix + "." + unquoted
 			} else {

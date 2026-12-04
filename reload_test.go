@@ -116,6 +116,17 @@ func TestReload_KeyUnquoteFails(t *testing.T) {
 	require.Equal(t, "3", at.Value)
 }
 
+func TestReload_KeepsCursorUnderEscapedKey(t *testing.T) {
+	m, file := newReloadModel(t, `{"a\/b": {"c": 1}}`)
+	m.selectNode(m.findByPath([]any{"a/b", "c"}))
+
+	require.NoError(t, os.WriteFile(file, []byte(`{"x": 0, "a\/b": {"c": 2}}`), 0o644))
+	reloadKey(m)
+	at, ok := m.cursorPointsTo()
+	require.True(t, ok)
+	require.Equal(t, "2", at.Value)
+}
+
 func TestReload_RunsQueryAgain(t *testing.T) {
 	m, file := newReloadModel(t, `{"a": 1}`)
 	runAll(m, m.doQuery(".a"))
