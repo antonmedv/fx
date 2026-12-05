@@ -273,6 +273,157 @@ func TestFastPath_Lookup(t *testing.T) {
 	}
 }
 
+func TestFastPath_LookupLength(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     string
+		arg       string
+		expects   []string
+		expectErr string
+	}{
+		{
+			name:    "array length",
+			input:   `{"items":[3,4]}`,
+			arg:     ".items.length",
+			expects: []string{"2"},
+		},
+		{
+			name:    "empty array length",
+			input:   `{"items":[]}`,
+			arg:     ".items.length",
+			expects: []string{"0"},
+		},
+		{
+			name:    "root array length",
+			input:   `[1,2,3]`,
+			arg:     ".length",
+			expects: []string{"3"},
+		},
+		{
+			name:    "root empty array length",
+			input:   `[]`,
+			arg:     ".length",
+			expects: []string{"0"},
+		},
+		{
+			name:    "ascii string length",
+			input:   `{"items":"hello"}`,
+			arg:     ".items.length",
+			expects: []string{"5"},
+		},
+		{
+			name:    "empty string length",
+			input:   `{"items":""}`,
+			arg:     ".items.length",
+			expects: []string{"0"},
+		},
+		{
+			name:    "surrogate pair string length",
+			input:   `{"items":"👋"}`,
+			arg:     ".items.length",
+			expects: []string{"2"},
+		},
+		{
+			name:    "escaped surrogate pair string length",
+			input:   `{"items":"\uD83D\uDC4B"}`,
+			arg:     ".items.length",
+			expects: []string{"2"},
+		},
+		{
+			name:    "root surrogate pair string length",
+			input:   `"👋"`,
+			arg:     ".length",
+			expects: []string{"2"},
+		},
+		{
+			name:    "object with explicit length key",
+			input:   `{"items":{"length":8}}`,
+			arg:     ".items.length",
+			expects: []string{"8"},
+		},
+		{
+			name:    "root object with explicit length key",
+			input:   `{"length":8}`,
+			arg:     ".length",
+			expects: []string{"8"},
+		},
+		{
+			name:      "object without length key returns undefined",
+			input:     `{"items":{"a":1}}`,
+			arg:       ".items.length",
+			expectErr: "undefined",
+		},
+		{
+			name:    "bracket length on array",
+			input:   `{"items":[3,4]}`,
+			arg:     `.items["length"]`,
+			expects: []string{"2"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parser := jsonx.NewJsonParser(strings.NewReader(tt.input), false)
+			exitCode, outs, errs := runEngine(parser, []string{tt.arg})
+			assert.Equal(t, 0, exitCode)
+			if tt.expectErr != "" {
+				assert.Empty(t, outs)
+				require.Len(t, errs, 1)
+				assert.Equal(t, tt.expectErr, errs[0])
+			} else {
+				assert.Empty(t, errs)
+				assert.Equal(t, tt.expects, outs)
+			}
+
+			// Verify parity with JS engine.
+			jsParser := jsonx.NewJsonParser(strings.NewReader(tt.input), false)
+			jsArg := "x => x" + tt.arg
+			jsExit, jsOuts, jsErrs := runEngine(jsParser, []string{jsArg})
+			assert.Equal(t, exitCode, jsExit)
+			assert.Equal(t, outs, jsOuts)
+			assert.Equal(t, len(errs), len(jsErrs))
+		})
+	}
+}
+
+func TestFastPath_FilterLength(t *testing.T) {
+	input := `{"id":1,"items":[3,4]}
+{"id":2,"items":[]}
+{"id":3,"items":"👋"}`
+
+	tests := []struct {
+		name    string
+		arg     string
+		expects []string
+	}{
+		{
+			name: "filter array length equal zero",
+			arg:  "?.items.length == 0",
+			expects: []string{
+				"{\n  \"id\": 2,\n  \"items\": []\n}",
+			},
+		},
+		{
+			name: "filter length equal two matches array and surrogate string",
+			arg:  "?.items.length == 2",
+			expects: []string{
+				"{\n  \"id\": 1,\n  \"items\": [\n    3,\n    4\n  ]\n}",
+				"{\n  \"id\": 3,\n  \"items\": \"👋\"\n}",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parser := jsonx.NewJsonParser(strings.NewReader(input), false)
+			exitCode, outs, errs := runEngine(parser, []string{tt.arg})
+			assert.Equal(t, 0, exitCode)
+			assert.Empty(t, errs)
+			assert.Equal(t, tt.expects, outs)
+		})
+	}
+}
+
 func BenchmarkFastPathVsJS(b *testing.B) {
 	var sb strings.Builder
 	for i := 0; i < 1000; i++ {

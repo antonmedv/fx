@@ -779,6 +779,26 @@ func findByPath(n *jsonx.Node, path []any) *jsonx.Node {
 }
 
 func findChildByKey(n *jsonx.Node, key string) *jsonx.Node {
+	if key == "length" {
+		switch n.Kind {
+		case jsonx.Array:
+			return &jsonx.Node{
+				Kind:       jsonx.Number,
+				Value:      strconv.Itoa(n.Size),
+				LineNumber: 1,
+			}
+		case jsonx.String:
+			unquoted, err := utils.Unquote(n.Value)
+			if err != nil {
+				return nil
+			}
+			return &jsonx.Node{
+				Kind:       jsonx.Number,
+				Value:      strconv.Itoa(utf16Len(unquoted)),
+				LineNumber: 1,
+			}
+		}
+	}
 	if n.Kind != jsonx.Object {
 		return nil
 	}
@@ -796,6 +816,18 @@ func findChildByKey(n *jsonx.Node, key string) *jsonx.Node {
 		it = nextSiblingNode(it)
 	}
 	return nil
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
 }
 
 func findChildByIndex(n *jsonx.Node, targetIdx int) *jsonx.Node {
