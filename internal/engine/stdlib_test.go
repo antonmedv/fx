@@ -847,6 +847,12 @@ func TestYAML(t *testing.T) {
 		assert.Equal(t, "12345678901234567890", result.String())
 	})
 
+	t.Run("YAML.parse numbers and keys goyaml reads as strings", func(t *testing.T) {
+		result, err := vm.RunString(`const n = YAML.parse('a: 18446744073709551616\nb: 1e3\n.inf: c\nd: "x\\0y"'); [typeof n.a, n.a, n.b, n.Infinity, n.d.length].join()`)
+		require.NoError(t, err)
+		assert.Equal(t, "bigint,18446744073709551616,1000,c,3", result.String())
+	})
+
 	t.Run("YAML.parse empty", func(t *testing.T) {
 		result, err := vm.RunString(`YAML.parse('')`)
 		require.NoError(t, err)
