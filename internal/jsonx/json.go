@@ -391,7 +391,7 @@ func (p *JsonParser) parseValue(root bool) *Node {
 	}
 
 	// Skip whitespace will block parseValue (with io.Read in refill func),
-	// as soon as we parsed the root value, return and ignore remining whitespaces.
+	// as soon as we parsed the root value, return and ignore remaining whitespaces.
 	if !root {
 		p.skipWhitespace()
 	}
