@@ -3,6 +3,7 @@ package yaml
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -54,4 +55,36 @@ func TestToJSON_Specials(t *testing.T) {
 	got, err := ToJSON([]byte("a: .inf\nb: [-.Inf, .NaN, 1.5]\nc: {d: .nan}\n"))
 	require.NoError(t, err)
 	require.Equal(t, "{\"a\": Infinity, \"b\": [-Infinity, NaN, 1.5], \"c\": {\"d\": NaN}}\n", string(got))
+}
+
+func TestToJSON_Escapes(t *testing.T) {
+	// Characters goyaml escapes as \x, \a, \v and \U, which JSON lacks, and
+	// some it writes in a form JSON has, to check they are left alone.
+	for _, s := range []string{
+		"\x00", "\x01", "\a", "\v", "\x1b", "\x7f", "\u0085", " ",
+		"\U000E0001", "\U000F0000", "\U0010FFFF",
+		`\x41`, `\\`, `"`, "\t\n", "é👋",
+	} {
+		t.Run(strconv.QuoteToASCII(s), func(t *testing.T) {
+			text := "a" + s + "b"
+			// Go's escapes are also YAML's, in a double-quoted scalar.
+			quoted := strconv.Quote(text)
+			in := []byte(quoted + ": " + quoted)
+
+			for _, convert := range []func([]byte) ([]byte, error){ToJSON, DocumentToJSON} {
+				out, err := convert(in)
+				require.NoError(t, err)
+				var got map[string]string
+				require.NoError(t, json.Unmarshal(out, &got), string(out))
+				require.Equal(t, map[string]string{text: text}, got)
+			}
+		})
+	}
+}
+
+func TestJSONEscapes_Unchanged(t *testing.T) {
+	b := []byte(`{"a": "x\\xy\"\n", "b": [1, Infinity]}`)
+	got := jsonEscapes(b)
+	require.Equal(t, string(b), string(got))
+	require.Same(t, &b[0], &got[0])
 }
