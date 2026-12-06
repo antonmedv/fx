@@ -852,6 +852,23 @@ func TestYAML(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, goja.IsNull(result))
 	})
+
+	t.Run("YAML.stringify inf, nan and big integer", func(t *testing.T) {
+		result, err := vm.RunString(`YAML.stringify({a: Infinity, b: -Infinity, c: NaN, d: 12345678901234567890n, e: "Infinity", f: "123"})`)
+		require.NoError(t, err)
+		assert.Equal(t, "a: .inf\nb: -.inf\nc: .nan\nd: 12345678901234567890\ne: Infinity\nf: \"123\"\n", result.String())
+	})
+
+	t.Run("YAML.stringify circular", func(t *testing.T) {
+		_, err := vm.RunString(`const o = {}; o.self = o; YAML.stringify(o)`)
+		assert.ErrorContains(t, err, "Converting circular structure to JSON")
+	})
+
+	t.Run("YAML round trip", func(t *testing.T) {
+		result, err := vm.RunString(`const rt = YAML.parse(YAML.stringify(YAML.parse('a: .inf\nb: -.inf\nc: .nan\nd: 12345678901234567890\ne: Infinity\nf: "123"'))); [rt.a, rt.b, Number.isNaN(rt.c), typeof rt.d, rt.d, typeof rt.e, typeof rt.f].join()`)
+		require.NoError(t, err)
+		assert.Equal(t, "Infinity,-Infinity,true,bigint,12345678901234567890,string,string", result.String())
+	})
 }
 
 // TestMAML tests MAML.parse and MAML.stringify.

@@ -10,7 +10,6 @@ import (
 	"sync"
 
 	"github.com/dop251/goja"
-	"github.com/goccy/go-yaml"
 
 	"github.com/antonmedv/fx/internal/jsonx"
 	fxyaml "github.com/antonmedv/fx/internal/yaml"
@@ -144,12 +143,8 @@ func newVM(writeOut func(string), preview bool, severalValues func() (bool, erro
 		panic(err)
 	}
 
-	if err := vm.Set("__yaml_stringify__", func(x goja.Value) string {
-		b, err := yaml.JSONToYAML([]byte(Stringify(x, vm, 0)))
-		if err != nil {
-			return ""
-		}
-		return string(b)
+	if err := vm.Set("__yaml_stringify__", func(x goja.Value) (string, error) {
+		return yamlStringify(vm, x)
 	}); err != nil {
 		panic(err)
 	}
