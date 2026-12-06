@@ -1809,38 +1809,6 @@ func (m *model) createKeysIndex() {
 	m.fuzzyMatch = nil
 }
 
-func (m *model) dig(v string) *Node {
-	p, ok := jsonpath.Split(v)
-	if !ok {
-		return nil
-	}
-	at := m.findByPath(p)
-	if at != nil {
-		return at
-	}
-
-	lastPart := p[len(p)-1]
-	searchTerm, ok := lastPart.(string)
-	if !ok {
-		return nil
-	}
-	p = p[:len(p)-1]
-
-	at = m.findByPath(p)
-	if at == nil {
-		return nil
-	}
-
-	keys, nodes := at.Children()
-
-	found := fuzzy.Find([]rune(searchTerm), keys)
-	if found == nil {
-		return nil
-	}
-
-	return nodes[found.Index]
-}
-
 func (m *model) print() tea.Cmd {
 	m.printOnExit = true
 	return tea.Quit
