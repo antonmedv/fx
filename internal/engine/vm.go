@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/dop251/goja"
 	"github.com/goccy/go-yaml"
+
+	"github.com/antonmedv/fx/internal/jsonx"
+	fxyaml "github.com/antonmedv/fx/internal/yaml"
 )
 
 // FilePath is the file being processed, empty if stdin.
@@ -128,12 +132,14 @@ func newVM(writeOut func(string), preview bool, severalValues func() (bool, erro
 		panic(err)
 	}
 
-	if err := vm.Set("__yaml_parse__", func(x string) (string, error) {
-		b, err := yaml.YAMLToJSON([]byte(x))
+	if err := vm.Set("__yaml_parse__", func(x string) (goja.Value, error) {
+		// Read as YAML input is, so .inf and .nan become Infinity and NaN,
+		// which JSON.parse rejects, and big integers keep their digits.
+		b, err := fxyaml.DocumentToJSON([]byte(x))
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		return string(b), err
+		return jsonx.NewJsonParser(bytes.NewReader(b), false).ParseValue(vm)
 	}); err != nil {
 		panic(err)
 	}

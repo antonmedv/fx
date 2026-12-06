@@ -218,7 +218,7 @@ function fromBase64(x) {
 
 const YAML = {
   stringify: x => __yaml_stringify__(x),
-  parse: x => JSON.parse(__yaml_parse__(x)),
+  parse: x => __yaml_parse__(x),
 }
 
 const MAML = {

@@ -34,6 +34,16 @@ func ToJSON(in []byte) ([]byte, error) {
 	return out, nil
 }
 
+// DocumentToJSON converts the first document of a YAML stream to JSON, as
+// ToJSON does. An empty stream is null.
+func DocumentToJSON(in []byte) ([]byte, error) {
+	var v any
+	if err := goyaml.UnmarshalWithOptions(in, &v, goyaml.UseOrderedMap()); err != nil {
+		return nil, err
+	}
+	return goyaml.MarshalWithOptions(jsonSpecials(v), goyaml.JSON())
+}
+
 // special is written to the JSON output as is.
 type special string
 
