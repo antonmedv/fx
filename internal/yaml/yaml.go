@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,18 +63,27 @@ const maxDepth = 10000
 // big for 64 bits decodes as a string, as does 1e3, and a .inf key as +Inf.
 type converter struct {
 	out     []byte
-	anchors map[string]ast.Node
+	anchors map[string]*anchor
 	// active holds the anchors being converted: an alias to one of them,
 	// inside its own value, is null, as goyaml has it.
-	active map[string]bool
-	// aliased is above zero while an alias is converted. Anchors met then
-	// were recorded already and may since have been redefined.
-	aliased int
-	depth   int
+	active map[*anchor]bool
+	depth  int
+}
+
+// anchor is what an anchor names. Once its value is converted, aliases
+// reuse the JSON, and merge keys the entries of a mapping, so an alias is
+// the value as it was where the anchor stands, though anchors inside it
+// are redefined after.
+type anchor struct {
+	node    ast.Node
+	done    bool
+	json    []byte
+	mapping bool
+	entries []entry
 }
 
 func newConverter() *converter {
-	return &converter{anchors: map[string]ast.Node{}, active: map[string]bool{}}
+	return &converter{anchors: map[string]*anchor{}, active: map[*anchor]bool{}}
 }
 
 // document writes one document on its own line. A document that is empty,
@@ -120,9 +130,9 @@ func (c *converter) value(node ast.Node) error {
 	case *ast.TagNode:
 		return c.tag(n)
 	case *ast.AnchorNode:
-		return c.anchor(n, c.value)
+		return c.anchored(c.define(n.Name.GetToken().Value, n.Value))
 	case *ast.AliasNode:
-		return c.alias(n, c.value)
+		return c.alias(n)
 	case *ast.MappingKeyNode:
 		return c.value(n.Value)
 	case *ast.MappingNode:
@@ -258,14 +268,18 @@ func (c *converter) goValue(v any) {
 // goyaml; !!str keeps the scalar's text, and other tags change nothing.
 func (c *converter) tag(n *ast.TagNode) error {
 	if a, ok := n.Value.(*ast.AnchorNode); ok {
-		return c.taggedAnchor(n, a, c.value)
+		return c.anchored(c.define(a.Name.GetToken().Value, untagAnchor(n, a)))
 	}
 	if n.Directive != nil {
 		return c.decoded(n)
 	}
 	switch token.ReservedTagKeyword(n.Start.Value) {
 	case token.StringTag:
-		if text, ok := scalarText(n.Value); ok {
+		v, err := c.resolve(n.Value)
+		if err != nil {
+			return err
+		}
+		if text, ok := scalarText(v); ok {
 			c.out = appendQuote(c.out, text)
 			return nil
 		}
@@ -277,12 +291,12 @@ func (c *converter) tag(n *ast.TagNode) error {
 	return c.value(n.Value)
 }
 
-// taggedAnchor converts a tagged node whose anchor follows the tag, as in
-// !!str &a b: the anchor names the tagged value.
-func (c *converter) taggedAnchor(n *ast.TagNode, a *ast.AnchorNode, convert func(ast.Node) error) error {
+// untagAnchor returns a tagged node whose anchor follows the tag, as in
+// !!str &a b, without the anchor, which names the tagged value.
+func untagAnchor(n *ast.TagNode, a *ast.AnchorNode) *ast.TagNode {
 	tagged := *n
 	tagged.Value = a.Value
-	return c.anchorNamed(a.Name.GetToken().Value, &tagged, convert)
+	return &tagged
 }
 
 // scalarText is the text of a scalar node, unescaped, and whether it is a
@@ -305,6 +319,10 @@ func scalarText(node ast.Node) (string, bool) {
 
 // decoded writes node as goyaml decodes it.
 func (c *converter) decoded(node ast.Node) error {
+	node, err := c.resolve(node)
+	if err != nil {
+		return err
+	}
 	var v any
 	if err := goyaml.NodeToValue(node, &v, goyaml.UseOrderedMap()); err != nil {
 		return err
@@ -313,41 +331,154 @@ func (c *converter) decoded(node ast.Node) error {
 	return nil
 }
 
-// anchor records an anchor and converts its value with convert.
-func (c *converter) anchor(n *ast.AnchorNode, convert func(ast.Node) error) error {
-	return c.anchorNamed(n.Name.GetToken().Value, n.Value, convert)
+// define records an anchor. Aliases after it name it, until the name is
+// defined again.
+func (c *converter) define(name string, node ast.Node) *anchor {
+	a := &anchor{node: node}
+	c.anchors[name] = a
+	return a
 }
 
-func (c *converter) anchorNamed(name string, node ast.Node, convert func(ast.Node) error) error {
-	if c.aliased == 0 {
-		c.anchors[name] = node
-	}
-	if c.active[name] {
-		return convert(node)
-	}
-	c.active[name] = true
-	defer delete(c.active, name)
-	return convert(node)
-}
-
-// alias converts the value an alias names with convert.
-func (c *converter) alias(n *ast.AliasNode, convert func(ast.Node) error) error {
+// lookup returns the anchor an alias names.
+func (c *converter) lookup(n *ast.AliasNode) (*anchor, error) {
 	name := n.Value.GetToken().Value
-	if c.active[name] {
-		return convert(nil) // Itself, inside its own value.
-	}
-	node, ok := c.anchors[name]
+	a, ok := c.anchors[name]
 	if !ok {
 		pos := n.GetToken().Position
-		return fmt.Errorf("[%d:%d] could not find alias %q", pos.Line, pos.Column, name)
+		return nil, fmt.Errorf("[%d:%d] could not find alias %q", pos.Line, pos.Column, name)
 	}
-	c.active[name] = true
-	c.aliased++
-	defer func() {
-		delete(c.active, name)
-		c.aliased--
-	}()
-	return convert(node)
+	return a, nil
+}
+
+// anchored writes an anchor's value and keeps its JSON for aliases.
+func (c *converter) anchored(a *anchor) error {
+	if isMapping(a.node) {
+		if _, err := c.anchorEntries(a); err != nil {
+			return err
+		}
+		c.out = append(c.out, a.json...)
+		return nil
+	}
+	c.active[a] = true
+	defer delete(c.active, a)
+	start := len(c.out)
+	if err := c.value(a.node); err != nil {
+		return err
+	}
+	a.json = slices.Clone(c.out[start:])
+	a.done = true
+	return nil
+}
+
+// anchorEntries converts an anchor whose value is a mapping, keeping its
+// entries for merge keys and its JSON for aliases.
+func (c *converter) anchorEntries(a *anchor) ([]entry, error) {
+	c.active[a] = true
+	defer delete(c.active, a)
+	entries, err := c.entries(a.node)
+	if err != nil {
+		return nil, err
+	}
+	a.entries, a.mapping, a.done = entries, true, true
+	a.json = appendEntries(nil, entries)
+	return entries, nil
+}
+
+// alias writes the value an alias names.
+func (c *converter) alias(n *ast.AliasNode) error {
+	a, err := c.lookup(n)
+	if err != nil {
+		return err
+	}
+	switch {
+	case c.active[a]:
+		c.out = append(c.out, "null"...) // Itself, inside its own value.
+	case a.done:
+		c.out = append(c.out, a.json...)
+	default:
+		// An anchor on a key, which was not converted as a value.
+		c.active[a] = true
+		defer delete(c.active, a)
+		return c.value(a.node)
+	}
+	return nil
+}
+
+// resolve returns node with its aliases replaced by the nodes they name,
+// for goyaml's decoder, which knows none of the anchors.
+func (c *converter) resolve(node ast.Node) (ast.Node, error) {
+	switch n := node.(type) {
+	case *ast.AliasNode:
+		a, err := c.lookup(n)
+		if err != nil {
+			return nil, err
+		}
+		if c.active[a] {
+			return ast.Null(token.New("null", "null", n.GetToken().Position)), nil
+		}
+		c.active[a] = true
+		defer delete(c.active, a)
+		return c.resolve(a.node)
+	case *ast.AnchorNode:
+		a := c.define(n.Name.GetToken().Value, n.Value)
+		c.active[a] = true
+		defer delete(c.active, a)
+		return c.resolve(n.Value)
+	case *ast.TagNode:
+		v, err := c.resolve(n.Value)
+		if err != nil {
+			return nil, err
+		}
+		cp := *n
+		cp.Value = v
+		return &cp, nil
+	case *ast.MappingKeyNode:
+		v, err := c.resolve(n.Value)
+		if err != nil {
+			return nil, err
+		}
+		cp := *n
+		cp.Value = v
+		return &cp, nil
+	case *ast.SequenceNode:
+		cp := *n
+		cp.Values = make([]ast.Node, len(n.Values))
+		for i, v := range n.Values {
+			r, err := c.resolve(v)
+			if err != nil {
+				return nil, err
+			}
+			cp.Values[i] = r
+		}
+		return &cp, nil
+	case *ast.MappingNode:
+		cp := *n
+		cp.Values = make([]*ast.MappingValueNode, len(n.Values))
+		for i, mv := range n.Values {
+			r, err := c.resolve(mv)
+			if err != nil {
+				return nil, err
+			}
+			cp.Values[i] = r.(*ast.MappingValueNode)
+		}
+		return &cp, nil
+	case *ast.MappingValueNode:
+		k, err := c.resolve(n.Key)
+		if err != nil {
+			return nil, err
+		}
+		v, err := c.resolve(n.Value)
+		if err != nil {
+			return nil, err
+		}
+		cp := *n
+		if key, ok := k.(ast.MapKeyNode); ok {
+			cp.Key = key
+		}
+		cp.Value = v
+		return &cp, nil
+	}
+	return node, nil
 }
 
 // mapping writes a mapping. One with a merge key goes through entries, so
@@ -360,16 +491,7 @@ func (c *converter) mapping(node ast.Node) error {
 			if err != nil {
 				return err
 			}
-			c.out = append(c.out, '{')
-			for i, e := range entries {
-				if i > 0 {
-					c.out = append(c.out, ", "...)
-				}
-				c.out = appendQuote(c.out, e.key)
-				c.out = append(c.out, ": "...)
-				c.out = append(c.out, e.value...)
-			}
-			c.out = append(c.out, '}')
+			c.out = appendEntries(c.out, entries)
 			return nil
 		}
 	}
@@ -391,6 +513,28 @@ func (c *converter) mapping(node ast.Node) error {
 	}
 	c.out = append(c.out, '}')
 	return nil
+}
+
+// appendEntries appends the JSON of a mapping's entries.
+func appendEntries(out []byte, entries []entry) []byte {
+	out = append(out, '{')
+	for i, e := range entries {
+		if i > 0 {
+			out = append(out, ", "...)
+		}
+		out = appendQuote(out, e.key)
+		out = append(out, ": "...)
+		out = append(out, e.value...)
+	}
+	return append(out, '}')
+}
+
+func isMapping(node ast.Node) bool {
+	switch node.(type) {
+	case *ast.MappingNode, *ast.MappingValueNode:
+		return true
+	}
+	return false
 }
 
 func mappingValues(node ast.Node) []*ast.MappingValueNode {
@@ -436,15 +580,11 @@ func (c *converter) entries(node ast.Node) ([]entry, error) {
 
 	for _, mv := range mappingValues(node) {
 		if mv.Key.IsMergeKey() {
-			var sources []ast.Node
+			var sources [][]entry
 			if err := c.mergeSources(mv.Value, true, &sources); err != nil {
 				return nil, err
 			}
-			for _, src := range sources {
-				es, err := c.entries(src)
-				if err != nil {
-					return nil, err
-				}
+			for _, es := range sources {
 				for _, e := range es {
 					e.merged = true
 					add(e)
@@ -475,25 +615,47 @@ func (c *converter) buffered(node ast.Node) ([]byte, error) {
 	return value, err
 }
 
-// mergeSources collects the mappings a merge key's value names: a mapping,
+// mergeSources converts the mappings a merge key's value names: a mapping,
 // an alias of one, or, at the top, a sequence of those.
-func (c *converter) mergeSources(node ast.Node, top bool, sources *[]ast.Node) error {
+func (c *converter) mergeSources(node ast.Node, top bool, sources *[][]entry) error {
 	switch n := node.(type) {
 	case *ast.MappingNode, *ast.MappingValueNode:
-		*sources = append(*sources, n)
+		entries, err := c.entries(n)
+		if err != nil {
+			return err
+		}
+		*sources = append(*sources, entries)
 		return nil
 	case *ast.AnchorNode:
-		if c.aliased == 0 {
-			c.anchors[n.Name.GetToken().Value] = n.Value
+		a := c.define(n.Name.GetToken().Value, n.Value)
+		if !isMapping(a.node) {
+			break
 		}
-		return c.mergeSources(n.Value, top, sources)
+		entries, err := c.anchorEntries(a)
+		if err != nil {
+			return err
+		}
+		*sources = append(*sources, entries)
+		return nil
 	case *ast.AliasNode:
 		name := n.Value.GetToken().Value
-		target, ok := c.anchors[name]
-		if !ok {
+		a, ok := c.anchors[name]
+		if !ok || c.active[a] {
 			return fmt.Errorf("cannot find anchor by alias name %s", name)
 		}
-		return c.mergeSources(target, top, sources)
+		if a.mapping {
+			*sources = append(*sources, a.entries)
+			return nil
+		}
+		if !a.done && isMapping(a.node) {
+			// An anchor on a key, which was not converted as a value.
+			entries, err := c.anchorEntries(a)
+			if err != nil {
+				return err
+			}
+			*sources = append(*sources, entries)
+			return nil
+		}
 	case *ast.SequenceNode:
 		if top {
 			for _, v := range n.Values {
@@ -524,27 +686,19 @@ func (c *converter) key(node ast.Node) (string, error) {
 	case *ast.NanNode:
 		return "NaN", nil
 	case *ast.AnchorNode:
-		var key string
-		err := c.anchor(n, func(v ast.Node) (err error) {
-			key, err = c.key(v)
-			return err
-		})
-		return key, err
+		return c.anchoredKey(c.define(n.Name.GetToken().Value, n.Value))
 	case *ast.AliasNode:
-		var key string
-		err := c.alias(n, func(v ast.Node) (err error) {
-			key, err = c.key(v)
-			return err
-		})
-		return key, err
+		a, err := c.lookup(n)
+		if err != nil {
+			return "", err
+		}
+		if c.active[a] {
+			return "null", nil
+		}
+		return c.anchoredKey(a)
 	case *ast.TagNode:
 		if a, ok := n.Value.(*ast.AnchorNode); ok {
-			var key string
-			err := c.taggedAnchor(n, a, func(v ast.Node) (err error) {
-				key, err = c.key(v)
-				return err
-			})
-			return key, err
+			return c.anchoredKey(c.define(a.Name.GetToken().Value, untagAnchor(n, a)))
 		}
 		switch token.ReservedTagKeyword(n.Start.Value) {
 		case token.StringTag:
@@ -561,6 +715,10 @@ func (c *converter) key(node ast.Node) (string, error) {
 	case nil, *ast.NullNode:
 		return "null", nil
 	}
+	node, err := c.resolve(node)
+	if err != nil {
+		return "", err
+	}
 	var v any
 	if err := goyaml.NodeToValue(node, &v, goyaml.UseOrderedMap()); err != nil {
 		return "", err
@@ -572,6 +730,13 @@ func (c *converter) key(node ast.Node) (string, error) {
 		return x, nil
 	}
 	return fmt.Sprint(v), nil
+}
+
+// anchoredKey returns the key an anchor's value makes.
+func (c *converter) anchoredKey(a *anchor) (string, error) {
+	c.active[a] = true
+	defer delete(c.active, a)
+	return c.key(a.node)
 }
 
 // appendQuote appends s as a JSON string. Characters that are not
@@ -595,7 +760,7 @@ func appendQuote(out []byte, s string) []byte {
 		case r == '\f':
 			out = append(out, `\f`...)
 		case r == utf8.RuneError && width == 1:
-			out = append(out, `�`...)
+			out = utf8.AppendRune(out, utf8.RuneError)
 		case strconv.IsPrint(r):
 			out = utf8.AppendRune(out, r)
 		case r > 0xFFFF:

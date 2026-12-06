@@ -170,9 +170,20 @@ func TestToJSON_MergeKeys(t *testing.T) {
 	}
 }
 
-func TestToJSON_MergeNotMapping(t *testing.T) {
-	_, err := ToJSON([]byte("x: {<<: 1}\n"))
-	require.Error(t, err)
+func TestToJSON_MergeErrors(t *testing.T) {
+	for _, in := range []string{
+		"x: {<<: 1}\n",
+		"a: &a 1\nx: {<<: *a}\n",
+		"x: {<<: *nope}\n",
+	} {
+		_, err := ToJSON([]byte(in))
+		require.Error(t, err, in)
+	}
+	// Itself, inside its own value, fails at once, as in goyaml.
+	for _, in := range []string{"x: &a {<<: *a}\n", "a: &a {b: {<<: *a}}\n"} {
+		_, err := ToJSON([]byte(in))
+		require.ErrorContains(t, err, "cannot find anchor by alias name a", in)
+	}
 }
 
 func TestToJSON_Anchors(t *testing.T) {
@@ -191,6 +202,20 @@ func TestToJSON_Anchors(t *testing.T) {
 			"a: &y [&x 1]\nb: &x 2\nc: *y\nd: *x\n",
 			`{"a":[1],"b":2,"c":[1],"d":2}`,
 		},
+		{
+			"redefined inside",
+			"a: &x [1]\nb: &y [*x, &x 2, *x]\nc: *y\n",
+			`{"a":[1],"b":[[1],2,2],"c":[[1],2,2]}`,
+		},
+		{
+			"redefined after merge",
+			"p: &p {a: &x 1}\nq: &x 2\nr: {<<: *p}\ns: *x\n",
+			`{"p":{"a":1},"q":2,"r":{"a":1},"s":2}`,
+		},
+		{"type tag on alias", "a: &n \"7\"\nb: !!int *n\nc: !!str *n\n", `{"a":"7","b":7,"c":"7"}`},
+		{"str tag on alias", "a: &b 1\nc: !!str *b\n", `{"a":1,"c":"1"}`},
+		{"complex key with alias", "b: &v 1\nm: &k [*v]\n? *k\n: x\n", `{"b":1,"m":[1],"[1]":"x"}`},
+		{"anchored key as value", "&k a: 1\nb: *k\n", `{"a":1,"b":"a"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
