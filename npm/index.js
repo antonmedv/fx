@@ -256,6 +256,9 @@ async function run(json, code) {
   }
 
   function chunk(size) {
+    if (!Number.isInteger(size) || size < 1) {
+      throw new Error(`Cannot chunk by ${String(size)}, the size must be a positive integer`)
+    }
     return function (x) {
       const res = []
       let i = 0
