@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/antonmedv/fx/internal/engine"
 	. "github.com/antonmedv/fx/internal/jsonx"
+	"github.com/antonmedv/fx/internal/utils"
 )
 
 // newParser creates the parser for the input format chosen by the flags.
@@ -232,7 +232,7 @@ func (m *model) cursorReloadPos() *reloadPos {
 	var path []any
 	for it := at; it.Parent != nil; it = it.Parent {
 		if it.Key != "" {
-			key, err := strconv.Unquote(it.Key)
+			key, err := utils.Unquote(it.Key)
 			if err != nil {
 				return nil
 			}

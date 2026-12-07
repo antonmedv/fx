@@ -144,3 +144,14 @@ func TestCollapseRecursiveWithSizes(t *testing.T) {
 	tm.Send(press("q"))
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
 }
+
+func TestGotoRefWithEscapedSlashes(t *testing.T) {
+	m, _ := newReloadModel(t, `{"x": {"$ref": "#\/definitions\/a~1b"}, "definitions": {"a\/b": 1}}`)
+	m.selectNode(m.findByPath([]any{"x", "$ref"}))
+
+	_, cmd := m.Update(press("ctrl+g"))
+	runAll(m, cmd)
+	at, ok := m.cursorPointsTo()
+	require.True(t, ok)
+	require.Equal(t, "1", at.Value)
+}
