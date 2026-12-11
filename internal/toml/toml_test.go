@@ -308,3 +308,61 @@ c = { d = +nan }
 	require.NoError(t, err)
 	assertJSONBytesEqual(t, got, `{"a":Infinity,"b":[-Infinity,NaN,1.5],"c":{"d":NaN}}`)
 }
+
+func TestToJSON_DottedKeyAddsToImplicitTable(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			"after array of tables",
+			"[[a.b.c]]\n[a]\nb.p = 1\n",
+			`{"a":{"b":{"c":[{}],"p":1}}}`,
+		},
+		{
+			"after table",
+			"[a.b.c]\n[a]\nb.p = 1\nd = 2\nb.q = 3\n",
+			`{"a":{"b":{"c":{},"p":1,"q":3},"d":2}}`,
+		},
+		{
+			"nested dotted key",
+			"[[a.b.c]]\n[a]\nb.p.q = 1\n",
+			`{"a":{"b":{"c":[{}],"p":{"q":1}}}}`,
+		},
+		{
+			"inline table, date and quoted keys",
+			"[[a.b.d]]\n[a]\nb.c = 1979-05-27\nb.e = { x = 1, y = \"z\" }\n\"b\".f = [1, 2]\n",
+			`{"a":{"b":{"d":[{}],"c":"1979-05-27","e":{"x":1,"y":"z"},"f":[1,2]}}}`,
+		},
+		{
+			"more array table elements after",
+			"[[a.b.c]]\n[a]\nb.p = 1\n[[a.b.c]]\nc = 2\n",
+			`{"a":{"b":{"c":[{},{"c":2}],"p":1}}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ToJSON([]byte(tt.in))
+			require.NoError(t, err)
+			assertJSONBytesEqual(t, got, tt.want)
+		})
+	}
+}
+
+func TestToJSON_StillRejectsRedefinitions(t *testing.T) {
+	for _, in := range []string{
+		"[[a.b.c]]\n[a]\nb.p = 1\n[a.b]\nq = 2\n",
+		"[[a.b.c]]\n[a]\nb.p = 1\nb.p = 2\n",
+		"[[a.b.c]]\n[a]\nb = 1\n",
+		"[[a.b.c]]\n[a]\nb = { p = 1 }\n",
+		"[a.b]\nc = 1\n[a]\nb.d = 2\n",
+		"[a]\nb.c = 1\n[a.b]\nd = 2\n",
+		"[[a.b]]\n[a]\nb.c = 1\n",
+		"a = 1\na = 2\n",
+		"a = { b = 1, b = 2 }\n",
+	} {
+		_, err := ToJSON([]byte(in))
+		require.Errorf(t, err, "expected error for %q", in)
+	}
+}
