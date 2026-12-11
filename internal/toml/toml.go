@@ -33,7 +33,13 @@ type jarray struct {
 func ToJSON(in []byte) ([]byte, error) {
 	var typed any
 	if err := toml.Unmarshal(in, &typed); err != nil {
-		return nil, err
+		// go-toml rejects some valid documents, so check again with the
+		// syntax tree before reporting the error.
+		m, ferr := decodeWithoutTracker(in)
+		if ferr != nil {
+			return nil, err
+		}
+		typed = m
 	}
 
 	root := &jobject{}
