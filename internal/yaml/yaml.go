@@ -2,7 +2,6 @@
 package yaml
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -176,19 +175,18 @@ func (c *converter) string(n *ast.StringNode) {
 			}
 		}
 		if plainExp.MatchString(n.Value) {
-			// Kept as written, which is JSON but for a leading + or 0.
+			// JSON permits neither a leading + nor redundant integer zeros.
+			// Keep the other digits verbatim rather than rounding via float64.
 			text := strings.TrimPrefix(n.Value, "+")
-			digits := strings.TrimPrefix(text, "-")
-			if digits[0] != '0' || digits[1] == 'e' || digits[1] == 'E' {
-				c.out = append(c.out, text...)
-				return
+			if strings.HasPrefix(text, "-") {
+				c.out = append(c.out, '-')
+				text = text[1:]
 			}
-			// Out of range is ±Inf or 0, as JSON.parse has it.
-			f, err := strconv.ParseFloat(n.Value, 64)
-			if err == nil || errors.Is(err, strconv.ErrRange) {
-				c.float(f)
-				return
+			for text[0] == '0' && text[1] != 'e' && text[1] != 'E' {
+				text = text[1:]
 			}
+			c.out = append(c.out, text...)
+			return
 		}
 	}
 	c.out = appendQuote(c.out, n.Value)
