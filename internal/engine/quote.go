@@ -54,3 +54,22 @@ func Quote(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// QuoteSingle returns a single-quoted JavaScript string literal.
+func QuoteSingle(s string) string {
+	var b strings.Builder
+	b.WriteByte('\'')
+	for _, r := range s {
+		switch r {
+		case '\'':
+			b.WriteString(`\'`)
+		case '"':
+			b.WriteByte('"')
+		default:
+			q := Quote(string(r))
+			b.WriteString(q[1 : len(q)-1])
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
+}

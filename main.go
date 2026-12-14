@@ -1675,6 +1675,11 @@ func (m *model) cursorPath() string {
 	if !ok {
 		return ""
 	}
+	singleQuotes := os.Getenv("FX_PATH_QUOTES") == "single"
+	unquote := strconv.Unquote
+	if singleQuotes {
+		unquote = utils.Unquote
+	}
 	path := ""
 	for at != nil {
 		if at.Prev != nil {
@@ -1683,10 +1688,13 @@ func (m *model) cursorPath() string {
 			}
 			if at.Key != "" {
 				quoted := at.Key
-				unquoted, err := strconv.Unquote(quoted)
+				unquoted, err := unquote(quoted)
 				if err == nil && jsonpath.Identifier.MatchString(unquoted) {
 					path = "." + unquoted + path
 				} else {
+					if singleQuotes && err == nil {
+						quoted = engine.QuoteSingle(unquoted)
+					}
 					path = "[" + quoted + "]" + path
 				}
 			} else if at.Index >= 0 {
