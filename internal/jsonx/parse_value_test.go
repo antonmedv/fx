@@ -127,6 +127,11 @@ func TestParseValue_Values(t *testing.T) {
 	}, got)
 }
 
+func TestParseValue_NegativeZero(t *testing.T) {
+	got := readValues(t, `[0,-0,-0.0,-0e0]`, true, direct)
+	assert.Equal(t, []string{`[0,-0,-0,-0]`}, got)
+}
+
 func TestParseValue_BuildsNoNodes(t *testing.T) {
 	p := NewJsonParser(strings.NewReader(`{"a":[1,2,{"b":"c"}],"d":null} [true]`), false)
 	vm := goja.New()

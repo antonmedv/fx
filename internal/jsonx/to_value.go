@@ -223,6 +223,10 @@ const minSafeInt = -maxSafeInt
 
 // ParseNumber parses a number from a string as int64 or *big.Int.
 func ParseNumber(s string) (interface{}, bool) {
+	if s == "-0" {
+		// Let ParseFloat keep the sign that big.Int would discard.
+		return nil, false
+	}
 	bi := new(big.Int)
 	if _, ok := bi.SetString(s, 10); !ok {
 		return nil, false

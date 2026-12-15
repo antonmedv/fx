@@ -81,6 +81,7 @@ void async function main() {
     t.equal((await run('0e+2')).stdout, '0\n')
     t.equal((await run('0.0')).stdout, '0\n')
     t.equal((await run('-0')).stdout, '0\n')
+    t.equal((await run('-0', `'x => Object.is(x, -0)'`)).stdout, 'true\n')
     t.equal((await run('2.3')).stdout, '2.3\n')
     t.equal((await run('2300e3')).stdout, '2300000\n')
     t.equal((await run('2300e+3')).stdout, '2300000\n')
