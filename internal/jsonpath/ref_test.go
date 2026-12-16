@@ -33,6 +33,12 @@ func TestParseSchemaRef(t *testing.T) {
 			wantOk: true,
 		},
 		{
+			name:   "percent-encoded tilde escape",
+			input:  "#/path/with%7E1slash/and%7E0tilde",
+			want:   []any{"path", "with/slash", "and~tilde"},
+			wantOk: true,
+		},
+		{
 			name:   "with tilde escape",
 			input:  "#/path/with~0tilde",
 			want:   []any{"path", "with~tilde"},
