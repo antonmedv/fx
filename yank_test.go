@@ -18,3 +18,16 @@ func TestYank_SendsOSC52(t *testing.T) {
 	require.NotNil(t, cmd, "OSC52 command")
 	require.NotNil(t, cmd())
 }
+
+func TestCursorPath_QuoteStyle(t *testing.T) {
+	m := newQueryModel(t, `{"webapp.app-context": {"it's": 1}}`)
+	m.selectNode(m.findByPath([]any{"webapp.app-context", "it's"}))
+
+	require.Equal(t, `["webapp.app-context"]["it's"]`, m.cursorPath())
+
+	t.Setenv("FX_PATH_QUOTES", "single")
+	require.Equal(t, `['webapp.app-context']['it\'s']`, m.cursorPath())
+
+	t.Setenv("FX_PATH_QUOTES", "double")
+	require.Equal(t, `["webapp.app-context"]["it's"]`, m.cursorPath())
+}

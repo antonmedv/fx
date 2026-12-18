@@ -1670,6 +1670,20 @@ func (m *model) selectNode(n *Node) {
 	}
 }
 
+// quotePathKey renders a bracket-notation key for a copied path. Keys are
+// double-quoted by default; FX_PATH_QUOTES=single switches to single quotes.
+func quotePathKey(quoted string) string {
+	if os.Getenv("FX_PATH_QUOTES") != "single" {
+		return quoted
+	}
+	unquoted, err := strconv.Unquote(quoted)
+	if err != nil {
+		return quoted
+	}
+	esc := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	return "'" + esc.Replace(unquoted) + "'"
+}
+
 func (m *model) cursorPath() string {
 	at, ok := m.cursorPointsTo()
 	if !ok {
@@ -1687,7 +1701,7 @@ func (m *model) cursorPath() string {
 				if err == nil && jsonpath.Identifier.MatchString(unquoted) {
 					path = "." + unquoted + path
 				} else {
-					path = "[" + quoted + "]" + path
+					path = "[" + quotePathKey(quoted) + "]" + path
 				}
 			} else if at.Index >= 0 {
 				path = "[" + strconv.Itoa(int(at.Index)) + "]" + path
