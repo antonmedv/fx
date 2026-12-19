@@ -9,6 +9,8 @@ import (
 
 	"github.com/dop251/goja"
 	goyaml "github.com/goccy/go-yaml"
+
+	fxyaml "github.com/antonmedv/fx/internal/yaml"
 )
 
 // yamlStringify writes value as YAML. It walks the JS value itself rather
@@ -16,11 +18,7 @@ import (
 // .nan, and BigInts keep their digits: YAML.parse reads all of them back.
 func yamlStringify(vm *goja.Runtime, value goja.Value) (string, error) {
 	y := yamlValues{vm: vm, seen: map[*goja.Object]struct{}{}}
-	b, err := goyaml.Marshal(y.convert(value))
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
+	return fxyaml.Stringify(y.convert(value))
 }
 
 // yamlDigits is a BigInt, written as its digits.

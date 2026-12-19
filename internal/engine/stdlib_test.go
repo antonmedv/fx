@@ -865,6 +865,20 @@ func TestYAML(t *testing.T) {
 		assert.Equal(t, "a: .inf\nb: -.inf\nc: .nan\nd: 12345678901234567890\ne: Infinity\nf: \"123\"\n", result.String())
 	})
 
+	t.Run("YAML.stringify distinguishes numeric strings from numbers", func(t *testing.T) {
+		result, err := vm.RunString(`YAML.stringify([".inf", Infinity, ".NaN", NaN, "1e3", 1000, "1e3 kg"])`)
+		require.NoError(t, err)
+		assert.Equal(t, "- \".inf\"\n- .inf\n- \".NaN\"\n- .nan\n- \"1e3\"\n- 1000\n- 1e3 kg\n", result.String())
+	})
+
+	t.Run("YAML round trip keeps numeric strings in keys and values", func(t *testing.T) {
+		result, err := vm.RunString(`JSON.stringify(YAML.parse(YAML.stringify({
+			".inf": "1e3", Infinity: "word", ".nan": ["-.INF", ".Inf", ".NAN", "+2E-4", "-01e+3"]
+		})))`)
+		require.NoError(t, err)
+		assert.Equal(t, `{".inf":"1e3","Infinity":"word",".nan":["-.INF",".Inf",".NAN","+2E-4","-01e+3"]}`, result.String())
+	})
+
 	t.Run("YAML.stringify circular", func(t *testing.T) {
 		_, err := vm.RunString(`const o = {}; o.self = o; YAML.stringify(o)`)
 		assert.ErrorContains(t, err, "Converting circular structure to JSON")
