@@ -47,14 +47,14 @@ echo '{"name": "world"}' | fx 'Object.keys'
 Fx can process a stream of json objects. Fx will apply arguments to each object.
 
 ```sh
-echo '{"name": "hello"}\n{"name": "world"}' | fx '.name'
+printf '%s\n' '{"name": "hello"}' '{"name": "world"}' | fx '.name'
 ```
 
 If you want to process a stream of json objects as a single array, 
 use the **--slurp** or **-s** flag.
 
 ```sh
-echo '{"name": "hello"}\n{"name": "world"}' | fx --slurp '.map(x => x.name)' '.join(", ")'
+printf '%s\n' '{"name": "hello"}' '{"name": "world"}' | fx --slurp '.map(x => x.name)' '.join(", ")'
 ```
 
 ### Raw input
