@@ -110,6 +110,9 @@ func TestJsonParser_Parse_strict(t *testing.T) {
 		{`/*comment*/ 42`},
 		{`undefined`},
 		{`"\g"`},
+		{"\"a\tb\""},
+		{"\"a\nb\""},
+		{"{\"a\x01\": 1}"},
 	}
 
 	for _, tt := range tests {
