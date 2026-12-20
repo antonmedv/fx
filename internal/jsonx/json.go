@@ -436,6 +436,8 @@ func (p *JsonParser) scanString() string {
 			break
 		} else if p.char == 0 {
 			panic("Unexpected end of input in string")
+		} else if p.strict && p.char < 0x20 {
+			panic(fmt.Sprintf("Unescaped control character %s in string", p.quotedChar()))
 		} else if rune(p.char) > unicode.MaxRune {
 			panic(fmt.Sprintf("Invalid character code point %d in string", p.char))
 		}
