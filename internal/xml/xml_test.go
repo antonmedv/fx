@@ -43,6 +43,9 @@ func TestToJSON(t *testing.T) {
 		{"processing instruction", `<?pi x?><a><?pi y?></a>`, `{"a":null}`},
 		{"doctype", `<!DOCTYPE a><a/>`, `{"a":null}`},
 		{"doctype entities", `<!DOCTYPE a [<!ENTITY foo "bar"> <!ENTITY q 'x "y"'>]><a k="&foo;">&foo;&q;</a>`, `{"a":{"@k":"bar","#text":"barx \"y\""}}`},
+		{"doctype entity with character references", `<!DOCTYPE a [<!ENTITY nbsp "&#160;"> <!ENTITY copy '&#xA9; 2024'>]><a k="&copy;">x&nbsp;y</a>`, `{"a":{"@k":"© 2024","#text":"x` + "\u00a0" + `y"}}`},
+		{"doctype entity with predefined entities", `<!DOCTYPE a [<!ENTITY co "A &amp; B &lt;c&gt;">]><a>&co;</a>`, `{"a":"A & B <c>"}`},
+		{"doctype entity escaped twice", `<!DOCTYPE a [<!ENTITY e "&#38;#38; &amp;amp; &#38;amp;">]><a>&e;</a>`, `{"a":"& &amp; &"}`},
 		{"doctype illustrator svg", `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
 	<!ENTITY ns_svg "http://www.w3.org/2000/svg">
 ]><svg xmlns="&ns_svg;"/>`, `{"svg":{"@xmlns":"http://www.w3.org/2000/svg"}}`},

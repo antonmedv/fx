@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antonmedv/fx/internal/charset"
 	"github.com/antonmedv/fx/internal/engine"
@@ -127,8 +129,51 @@ func declareEntities(d *goxml.Decoder, directive []byte) {
 		if value == nil {
 			value = m[3]
 		}
-		d.Entity[string(m[1])] = string(value)
+		d.Entity[string(m[1])] = replacementText(string(value))
 	}
+}
+
+// reCharRef matches a character reference: &#65; or &#x41;.
+var reCharRef = regexp.MustCompile(`&#(?:[0-9]+|x[0-9a-fA-F]+);`)
+
+// reRef matches a character reference or a predefined entity reference.
+var reRef = regexp.MustCompile(`&(?:#[0-9]+|#x[0-9a-fA-F]+|lt|gt|amp|apos|quot);`)
+
+// replacementText returns the text an entity with the literal value v
+// stands for. The decoder inserts entity text as is, so the references
+// a parser would replace are replaced here: character references when
+// the entity is declared, then character references and predefined
+// entities when its text is read. References to other entities are
+// kept as written.
+func replacementText(v string) string {
+	v = reCharRef.ReplaceAllStringFunc(v, unescape)
+	return reRef.ReplaceAllStringFunc(v, unescape)
+}
+
+// unescape returns the text of a reference matched by reRef. A character
+// reference to an invalid code point is kept as written.
+func unescape(ref string) string {
+	switch ref {
+	case "&lt;":
+		return "<"
+	case "&gt;":
+		return ">"
+	case "&amp;":
+		return "&"
+	case "&apos;":
+		return "'"
+	case "&quot;":
+		return `"`
+	}
+	num, base := ref[2:len(ref)-1], 10
+	if num[0] == 'x' {
+		num, base = num[1:], 16
+	}
+	n, err := strconv.ParseUint(num, base, 32)
+	if err != nil || n == 0 || !utf8.ValidRune(rune(n)) {
+		return ref
+	}
+	return string(rune(n))
 }
 
 // Element is a parsed element. The xml and html packages build this
