@@ -121,6 +121,17 @@ void async function main() {
     t.equal(stdout, '{\n  "b": 1,\n  "a": [\n    "foo",\n    2\n  ]\n}\n')
   })
 
+  await test('parseMaml - keeps own __proto__', async t => {
+    const maml = '{\n  a: 1\n  __proto__: {id: 1}\n}'
+    let r = await run(maml, "--maml 'Object.keys(this)'")
+    t.equal(r.stdout, '[\n  "a",\n  "__proto__"\n]\n', r.stderr)
+    r = await run(maml, "--maml 'x => x.id === undefined'")
+    t.equal(r.stdout, 'true\n', r.stderr)
+    r = await run('{__proto__: 1, __proto__: 2}', '--maml')
+    t.equal(r.status, 1)
+    t.match(r.stderr, /Duplicate key "__proto__"/)
+  })
+
   await test('parseMaml - error', async t => {
     const {stderr, status} = await run('{a:', '--maml')
     t.equal(status, 1)
