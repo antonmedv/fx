@@ -47,6 +47,18 @@ void async function main() {
     t.equal(stdout, '{\n  "foo": "bar\\nbaz"\n}\n')
   })
 
+  await test('format - escape object keys', async t => {
+    const {spawnSync} = await import('node:child_process')
+    const input = {items: [{plain: 0, 'a"b': 1, 'C:\\temp': 2, 'line\nbreak': 3}]}
+    const {status, stdout, stderr, error} = spawnSync(process.execPath, ['index.js', '.items'], {
+      input: JSON.stringify(input), encoding: 'utf8', timeout: 2000
+    })
+    t.ifError(error)
+    t.equal(status, 0, stderr)
+    t.equal(stderr, '')
+    t.deepEqual(JSON.parse(stdout), input.items)
+  })
+
   await test('parseJson - valid json', async t => {
     const obj = {a: 2.3e100, b: 'str', c: null, d: false, e: [1, 2, 3]}
     const {stdout, stderr} = await run(obj)
