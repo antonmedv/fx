@@ -760,7 +760,7 @@ function stringify(value, theme) {
       }
       const entries = keys
         .map((key) =>
-          getIndent(level + 1) + color(1, `"${key}"`) + color(0, ': ') +
+          getIndent(level + 1) + color(1, JSON.stringify(key)) + color(0, ': ') +
           stringifyValue(value[key], level + 1),
         )
         .join(color(0, ',') + '\n')
