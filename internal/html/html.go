@@ -54,11 +54,7 @@ func decode(in []byte) ([]byte, error) {
 		if len(head) > 1024 {
 			head = head[:1024]
 		}
-		m := reMetaCharset.FindSubmatch(head)
-		if m == nil {
-			return in, nil
-		}
-		if enc = charset.Lookup(string(m[1])); enc == nil {
+		if enc = charset.Lookup(metaCharset(head)); enc == nil {
 			return in, nil
 		}
 	}
@@ -67,6 +63,24 @@ func decode(in []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// metaCharset only checks actual meta tags, not markup in comments or raw text.
+func metaCharset(head []byte) string {
+	tokens := nethtml.NewTokenizer(bytes.NewReader(head))
+	for tt := tokens.Next(); tt != nethtml.ErrorToken; tt = tokens.Next() {
+		if tt != nethtml.StartTagToken && tt != nethtml.SelfClosingTagToken {
+			continue
+		}
+		name, _ := tokens.TagName()
+		if !bytes.Equal(name, []byte("meta")) {
+			continue
+		}
+		if m := reMetaCharset.FindSubmatch(tokens.Raw()); m != nil {
+			return string(m[1])
+		}
+	}
+	return ""
 }
 
 func convert(n *nethtml.Node) *xml.Element {
