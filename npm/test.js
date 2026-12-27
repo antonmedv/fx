@@ -182,6 +182,13 @@ void async function main() {
     t.deepEqual(JSON.parse(stdout), [1, 2])
   })
 
+  await test('transform - preserve holes in sparse arrays as null', async t => {
+    const {stdout, stderr, status} = await run([1, 2, 3], `'x => { delete x[1]; return [x, Array(1)] }'`)
+    t.equal(status, 0)
+    t.equal(stderr, '')
+    t.equal(stdout, JSON.stringify([[1, null, 3], [null]], null, 2) + '\n')
+  })
+
   await test('transform - sort & uniq', async t => {
     const {stdout} = await run([2, 2, 3, 1], `sort uniq`)
     t.deepEqual(JSON.parse(stdout), [1, 2, 3])

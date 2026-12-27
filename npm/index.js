@@ -749,10 +749,13 @@ function stringify(value, theme) {
       if (value.length === 0) {
         return color(0, `[]`)
       }
-      const items = value
-        .map((v) => getIndent(level + 1) + stringifyValue(v, level + 1))
-        .join(color(0, ',') + '\n')
-      return color(0, '[') + '\n' + items + '\n' + getIndent(level) + color(0, ']')
+      // Visit holes too so they serialize as null instead of leaving gaps.
+      const indent = getIndent(level + 1)
+      const items = new Array(value.length)
+      for (let i = 0; i < items.length; i++) {
+        items[i] = indent + stringifyValue(value[i], level + 1)
+      }
+      return color(0, '[') + '\n' + items.join(color(0, ',') + '\n') + '\n' + getIndent(level) + color(0, ']')
     } else if (typeof value === 'object') {
       const keys = Object.keys(value)
       if (keys.length === 0) {
