@@ -1776,7 +1776,22 @@ func (m *model) cursorKey() string {
 
 func (m *model) findByPath(path []any) *Node {
 	n := m.currentTopNode()
-	return n.FindByPath(path)
+	for _, part := range path {
+		if n == nil || !n.HasChildren() {
+			return nil
+		}
+		// JSON Pointer tokens are strings. A token like "0" is an index
+		// only inside an array, and an ordinary key inside an object.
+		if token, ok := part.(string); ok && n.Kind == Array {
+			index, err := strconv.Atoi(token)
+			if err != nil || index < 0 || strconv.Itoa(index) != token {
+				return nil
+			}
+			part = index
+		}
+		n = n.FindByPath([]any{part})
+	}
+	return n
 }
 
 func (m *model) currentTopNode() *Node {
