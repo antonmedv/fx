@@ -144,3 +144,23 @@ func TestCollapseRecursiveWithSizes(t *testing.T) {
 	tm.Send(press("q"))
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
 }
+
+func TestGotoRefThroughArray(t *testing.T) {
+	const doc = `{"$ref":"#/$defs/0/anyOf/1/title","$defs":{"0":{"anyOf":[{"title":"first"},{"title":"second"}]}}}`
+	for _, event := range []tea.Msg{press("ctrl+g"), tea.MouseClickMsg{Button: tea.MouseLeft, Y: 1}} {
+		m := newQueryModel(t, doc)
+		m.top.FindByPath([]any{"$defs", "0", "anyOf"}).Collapse()
+		m.Update(press("j"))
+		m.Update(event)
+		require.Equal(t, "second", m.cursorValue())
+	}
+}
+
+func TestGotoRefInvalidPath(t *testing.T) {
+	for _, ref := range []string{"#/items/01", "#/items/+1", "#/items/-1", "#/items/2", "#/items/0/other", "#/value/other"} {
+		m := newQueryModel(t, `{"$ref":"`+ref+`","items":[0,1],"value":0,"other":"sibling"}`)
+		m.Update(press("j"))
+		m.Update(press("ctrl+g"))
+		require.Equal(t, ref, m.cursorValue())
+	}
+}
