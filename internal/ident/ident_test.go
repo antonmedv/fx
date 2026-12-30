@@ -20,3 +20,7 @@ func TestFromEnv(t *testing.T) {
 		assert.Equal(t, want, fromEnv(value, "  "), "FX_INDENT=%q", value)
 	}
 }
+
+func TestScreenIndent(t *testing.T) {
+	assert.Equal(t, []byte("界·        "), screenIndent("界·\t\n"))
+}

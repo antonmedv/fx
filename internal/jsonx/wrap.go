@@ -22,10 +22,11 @@ func Wrap(n *Node, termWidth int) {
 	if termWidth <= 0 {
 		return
 	}
+	indentWidth := termwidth.String(string(ident.IdentBytes))
 	for n != nil {
 		if n.Kind == String || n.Kind == Err {
 			n.dropChunks()
-			lines := doWrap(n, termWidth)
+			lines := doWrap(n, termWidth, indentWidth)
 			if count := len(lines); count > 1 {
 				n.Chunk = lines[0]
 				for i := 1; i < count; i++ {
@@ -57,8 +58,8 @@ func Wrap(n *Node, termWidth int) {
 const minWrapWidth = 20
 
 // doWrap returns the lines of a string node, or nil if it fits on one.
-func doWrap(n *Node, termWidth int) []string {
-	indent := int(n.Depth) * ident.IdentWidth
+func doWrap(n *Node, termWidth, indentWidth int) []string {
+	indent := int(n.Depth) * indentWidth
 	width := indent
 
 	if n.Key != "" {
