@@ -86,7 +86,7 @@ func requireFits(t *testing.T, m ansi.Method, node *jsonx.Node, termWidth int) {
 	for g.Next() {
 		at[g.End()] = true
 	}
-	indent := int(node.Depth) * ident.IdentWidth
+	indent := int(node.Depth) * m.StringWidth(string(ident.IdentBytes))
 	off := 0
 	for i, line := range lines {
 		require.NotEmptyf(t, line, "line %d is empty", i)
@@ -189,11 +189,11 @@ func TestWrap_KeepsIndicConjunctsWhole(t *testing.T) {
 // measured with the configured indent, which the view draws before every
 // line of a wrapped string, not with a fixed two columns.
 func TestWrap_ContinuationLinesUseIndentWidth(t *testing.T) {
-	saved := ident.IdentWidth
-	t.Cleanup(func() { ident.IdentWidth = saved })
+	saved := ident.IdentBytes
+	t.Cleanup(func() { ident.IdentBytes = saved })
 
 	for _, indent := range []int{1, 2, 4, 8} {
-		ident.IdentWidth = indent
+		ident.IdentBytes = []byte(strings.Repeat(" ", indent))
 		const termWidth = 60
 		str := firstString(t, `[[["`+strings.Repeat("a", 200)+`"]]]`, termWidth)
 		require.EqualValues(t, 3, str.Depth)
@@ -210,9 +210,9 @@ func TestWrap_ContinuationLinesUseIndentWidth(t *testing.T) {
 // no room, lines keep a minimum width instead of holding one glyph each,
 // which would make a node per glyph.
 func TestWrap_DeepIndentKeepsMinimumWidth(t *testing.T) {
-	saved := ident.IdentWidth
-	t.Cleanup(func() { ident.IdentWidth = saved })
-	ident.IdentWidth = 8
+	saved := ident.IdentBytes
+	t.Cleanup(func() { ident.IdentBytes = saved })
+	ident.IdentBytes = []byte("        ")
 
 	input := strings.Repeat("[", 10) + `"` + strings.Repeat("a", 5000) + `"` + strings.Repeat("]", 10)
 	str := firstString(t, input, 80)
@@ -248,5 +248,17 @@ func TestWrap_ReservesColumnForComma(t *testing.T) {
 		require.True(t, str.Comma)
 		require.Equal(t, []string{`"` + strings.Repeat("a", 16), `"`}, chunks(str))
 		requireFits(t, m, str, 20)
+	})
+}
+
+func TestWrap_UnicodeIndent(t *testing.T) {
+	saved := ident.IdentBytes
+	t.Cleanup(func() { ident.IdentBytes = saved })
+	eachMethod(t, func(t *testing.T, m ansi.Method) {
+		for _, indent := range []string{"界", family} {
+			ident.IdentBytes = []byte(indent)
+			node := firstString(t, `["`+strings.Repeat("x", 120)+`"]`, 60)
+			require.Equal(t, 60-m.StringWidth(indent), len(node.Chunk))
+		}
 	})
 }

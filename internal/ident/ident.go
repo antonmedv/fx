@@ -8,7 +8,6 @@ import (
 
 var Ident = "  "
 var IdentBytes []byte
-var IdentWidth int
 
 // maxIdent is the most spaces FX_INDENT may ask for.
 const maxIdent = 16
@@ -17,18 +16,12 @@ func init() {
 	if identValue, ok := os.LookupEnv("FX_INDENT"); ok {
 		Ident = fromEnv(identValue, Ident)
 	}
-	for _, r := range Ident {
-		if r == '\n' {
-			continue
-		}
-		if r == '\t' {
-			IdentBytes = append(IdentBytes, ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ')
-			IdentWidth += 8
-			continue
-		}
-		IdentBytes = append(IdentBytes, byte(r))
-		IdentWidth++
-	}
+	IdentBytes = screenIndent(Ident)
+}
+
+func screenIndent(indent string) []byte {
+	indent = strings.ReplaceAll(indent, "\n", "")
+	return []byte(strings.ReplaceAll(indent, "\t", "        "))
 }
 
 // fromEnv is the indent FX_INDENT asks for: a count of spaces, or the
