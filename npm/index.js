@@ -213,12 +213,17 @@ async function run(json, code) {
 
   function sortBy(fn) {
     return function (x) {
-      if (Array.isArray(x)) return x.sort((a, b) => {
-        const fa = fn(a)
-        const fb = fn(b)
-        return fa < fb ? -1 : fa > fb ? 1 : 0
-      })
-      throw new Error(`Cannot sort ${typeof x}`)
+      if (!Array.isArray(x)) throw new Error(`Cannot sort ${typeof x}`)
+      if (x.length < 2) return x
+
+      // Keep undefined entries and holes at the end, as Array.sort does.
+      const keyed = x.map(value => value === undefined ? undefined : {value, key: fn(value)})
+      keyed.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+      for (let i = 0; i < keyed.length; i++) {
+        if (i in keyed) x[i] = keyed[i]?.value
+        else delete x[i]
+      }
+      return x
     }
   }
 
