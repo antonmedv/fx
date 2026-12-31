@@ -280,6 +280,12 @@ func TestSortBy(t *testing.T) {
 		{"sortBy string length", "sortBy(x => x.length)(['aaa', 'a', 'aa'])",
 			[]interface{}{"a", "aa", "aaa"}, false},
 		{"sortBy non-array error", "sortBy(x => x)('hello')", nil, true},
+		{"sortBy evaluates each key once", `(() => {
+			const xs = [21, 12, 11, 20]
+			let calls = 0
+			const sorted = sortBy(n => { calls++; return Math.floor(n / 10) })(xs)
+			return [calls, sorted === xs, ...sorted]
+		})()`, []interface{}{int64(4), true, int64(12), int64(11), int64(21), int64(20)}, false},
 	}
 
 	for _, tc := range tests {

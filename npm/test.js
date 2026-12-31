@@ -37,6 +37,21 @@ void async function main() {
     t.equal(stdout, '[]\n')
   })
 
+  await test('sortBy evaluates each key once and keeps ties in order', async t => {
+    const {spawnSync} = await import('node:child_process')
+    const code = `xs => {
+      let calls = 0
+      const sorted = sortBy(n => { calls++; return Math.floor(n / 10) })(xs)
+      return [calls, sorted === xs, ...sorted]
+    }`
+    const {status, stdout, error} = spawnSync(process.execPath, ['index.js', code], {
+      input: '[21, 12, 11, 20]', encoding: 'utf8'
+    })
+    t.ifError(error)
+    t.equal(status, 0)
+    t.deepEqual(JSON.parse(stdout), [4, true, 12, 11, 21, 20])
+  })
+
   await test('properly formatted', async t => {
     const {stdout} = await run([{'greeting': 'hello world'}])
     t.deepEqual(stdout, '[\n  {\n    "greeting": "hello world"\n  }\n]\n')
