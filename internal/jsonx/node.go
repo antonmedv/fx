@@ -396,6 +396,8 @@ func (n *Node) Paths(paths *[]string, nodes *[]*Node) {
 			if it.HasChildren() {
 				queue = append(queue, item{node: it, path: path})
 				it = it.End.Next
+			} else if it.ChunkEnd != nil {
+				it = it.ChunkEnd.Next // Wrapped lines of a string are not values.
 			} else {
 				it = it.Next
 			}
