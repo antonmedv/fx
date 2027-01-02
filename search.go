@@ -286,9 +286,17 @@ func splitByIndexes(s string, indexes []match) []piece {
 func splitIndexesToChunks(chunks []string, indexes [][]int, searchIndex int) (chunkIndexes [][]match) {
 	chunkIndexes = make([][]match, len(chunks))
 
+	// Matches come in order, so the chunks that end before one match also
+	// end before the next ones: skip them for good.
+	first, firstPosition := 0, 0
 	for index, idx := range indexes {
-		position := 0
-		for i, chunk := range chunks {
+		for first < len(chunks) && firstPosition+len(chunks[first]) <= idx[0] {
+			firstPosition += len(chunks[first])
+			first++
+		}
+		position := firstPosition
+		for i := first; i < len(chunks); i++ {
+			chunk := chunks[i]
 			// If start index lies in this chunk
 			if idx[0] < position+len(chunk) {
 				// Calculate local start and end for this chunk
