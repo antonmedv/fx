@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/antonmedv/fx/internal/fuzzy"
+	"github.com/antonmedv/fx/internal/jsonx"
 	"github.com/antonmedv/fx/internal/theme"
 )
 
@@ -55,4 +56,19 @@ func TestGotoSymbolUnicodeKey(t *testing.T) {
 	status := ansi.Strip(lines[len(lines)-2])
 	require.Contains(t, status, "名前")
 	require.Equal(t, m.termWidth, runewidth.StringWidth(status))
+}
+
+func TestGotoSymbolSkipsWrappedLines(t *testing.T) {
+	m := newQueryModel(t)
+	m.wrap = true
+	m.gotoSymbolInput = newInput()
+	text := strings.Repeat("lorem ipsum ", 30)
+	doc, err := jsonx.Parse([]byte(`{"text": "` + text + `", "list": ["x"]}`))
+	require.NoError(t, err)
+	m.appendNode(doc)
+
+	pressKey(m, press("@"))
+	require.Equal(t, []string{".text", ".list", ".list[0]"}, m.keysIndex)
+	typeKeys(m, "0")
+	require.Equal(t, ".list[0]", m.cursorPath())
 }
